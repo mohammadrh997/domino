@@ -1,4 +1,5 @@
-import type { RoomView } from '@domino/engine';
+import { useEffect, useRef, useState } from 'react';
+import type { RoomView, SeatView } from '@domino/engine';
 import type { GameController } from '../game/controller';
 import { Game } from '../game/Game';
 import type { RoomApi } from '../net/useRoom';
@@ -7,7 +8,6 @@ import type { RoomApi } from '../net/useRoom';
 export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomView; onError: (e: string) => void }) {
   const game = view.game!;
   const names = view.seats.map((s) => s.name);
-  const host = view.seats.find((s) => s.isHost);
   const waitingFor = view.seats
     .filter((s) => s.kind === 'human' && s.connected && !view.ready.includes(s.seat))
     .map((s) => (s.isYou ? 'you' : s.name));
@@ -32,21 +32,69 @@ export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomV
       waiting: view.you !== null && view.ready.includes(view.you),
       waitingFor,
     },
-    end: view.isHost
-      ? {
-          onAgain: async () => {
-            const r = await room.again();
-            if (!r.ok) onError(r.error);
-          },
-          onLobby: async () => {
-            const r = await room.lobby();
-            if (!r.ok) onError(r.error);
-          },
-        }
-      : { waitingForHost: host?.name },
+    end: {
+      onRematch: room.ready,
+      waiting: view.you !== null && view.ready.includes(view.you),
+      waitingFor,
+      ...(view.isHost && {
+        onStartNow: async () => {
+          const r = await room.again();
+          if (!r.ok) onError(r.error);
+        },
+        onLobby: async () => {
+          const r = await room.lobby();
+          if (!r.ok) onError(r.error);
+        },
+      }),
+    },
     onQuit: () => {
       if (confirm('Leave this game? A bot will play your tiles.')) room.leave();
     },
   };
-  return <Game c={c} />;
+  return (
+    <>
+      <Game c={c} />
+      <SeatToasts seats={view.seats} />
+    </>
+  );
+}
+
+interface Toast {
+  id: number;
+  text: string;
+}
+
+/** Little notes when friends drop off, come back, leave or take a seat. */
+function SeatToasts({ seats }: { seats: SeatView[] }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const prev = useRef(seats);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = seats;
+    const notes: string[] = [];
+    seats.forEach((s, i) => {
+      const b = before[i];
+      if (!b || s.isYou) return;
+      if (b.kind === 'human' && s.kind === 'bot') notes.push(`${b.name} left · a bot took over`);
+      else if (b.kind !== 'human' && s.kind === 'human') notes.push(`${s.name} joined`);
+      else if (b.kind === 'human' && s.kind === 'human' && b.connected && !s.connected)
+        notes.push(`${s.name} lost connection`);
+      else if (b.kind === 'human' && s.kind === 'human' && !b.connected && s.connected) notes.push(`${s.name} is back`);
+    });
+    if (notes.length === 0) return;
+    const added = notes.map((text, k) => ({ id: Date.now() + k, text }));
+    setToasts((t) => [...t, ...added].slice(-3));
+    const timer = setTimeout(() => setToasts((t) => t.filter((x) => !added.includes(x))), 3500);
+    return () => clearTimeout(timer);
+  }, [seats]);
+  if (toasts.length === 0) return null;
+  return (
+    <div className="seat-toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className="seat-toast">
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
 }

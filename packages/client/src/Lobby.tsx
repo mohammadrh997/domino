@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { normalizeCode, TIMER_CHOICES, type Mode } from '@domino/engine';
+import { BOT_LEVELS, normalizeCode, TIMER_CHOICES, type BotLevel, type Mode } from '@domino/engine';
 import type { Settings } from './game/useLocalGame';
 import { TileSvg } from './board/TileFace';
 import { MODE_INFO } from './modes';
@@ -22,8 +22,9 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
   const [name, setName] = useState(initial.name);
   const [mode, setMode] = useState<Mode>(initial.mode);
   const [timer, setTimer] = useState(initial.timer);
+  const [bots, setBots] = useState<BotLevel>(initial.bots);
   const [code, setCode] = useState('');
-  const settings = (): Settings => ({ name: name.trim(), mode, timer });
+  const settings = (): Settings => ({ name: name.trim(), mode, timer, bots });
   const offline = status !== 'online';
 
   const nameField = (
@@ -148,11 +149,18 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
           </button>
         </form>
 
-        <p className="soon">
+        <div className="practice">
           <button className="link-btn" onClick={() => onPractice(settings())}>
             Practice against bots →
           </button>
-        </p>
+          <div className="segmented segmented-small" role="group" aria-label="Bot difficulty">
+            {BOT_LEVELS.map((l) => (
+              <button key={l} type="button" className={bots === l ? 'on' : ''} onClick={() => setBots(l)} aria-pressed={bots === l}>
+                {l[0]!.toUpperCase() + l.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

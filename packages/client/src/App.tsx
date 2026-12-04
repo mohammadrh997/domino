@@ -12,11 +12,11 @@ const STORAGE_KEY = 'domino.settings';
 function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '');
-    if (s && (s.mode === 'draw2' || s.mode === 'block4')) return { name: '', timer: 30, ...s };
+    if (s && (s.mode === 'draw2' || s.mode === 'block4')) return { name: '', timer: 30, bots: 'normal', ...s };
   } catch {
     /* first visit */
   }
-  return { name: '', mode: 'block4', timer: 30 };
+  return { name: '', mode: 'block4', timer: 30, bots: 'normal' };
 }
 
 function codeFromUrl(): string | null {
@@ -91,7 +91,9 @@ export function App() {
     </div>
   );
   const connection = room.view && room.status !== 'online' && (
-    <div className="toast toast-warn">Reconnecting…</div>
+    <div className="conn-banner" role="status">
+      <span className="spinner" aria-hidden /> Reconnecting… your seat is kept for you
+    </div>
   );
 
   if (practice !== null) {

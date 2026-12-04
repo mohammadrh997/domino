@@ -215,10 +215,13 @@ export class Room {
     this.apply(action);
   }
 
-  /** "Next round" pressed. The round starts when every connected player is ready. */
+  /**
+   * "Next round" or "Rematch" pressed. The next round (or a fresh game, after the last round)
+   * starts when every connected player is ready.
+   */
   markReady(playerId: string): void {
     const seat = this.seatOf(playerId);
-    if (seat === null || this.game?.phase !== 'roundOver') return;
+    if (seat === null || !this.game || this.game.phase === 'playing') return;
     this.ready.add(seat);
     this.changed();
     this.maybeStartNextRound();
@@ -235,10 +238,15 @@ export class Room {
   }
 
   private maybeStartNextRound(): void {
-    if (this.game?.phase !== 'roundOver') return;
+    if (!this.game || this.game.phase === 'playing') return;
     const waiting = this.seats.some((s, i) => s.kind === 'human' && s.connected && !this.ready.has(i));
     const anyoneHere = this.seats.some((s) => s.kind === 'human' && s.connected);
     if (waiting || !anyoneHere) return;
+    if (this.game.phase === 'gameOver') {
+      // Everyone voted for a rematch.
+      this.beginGame();
+      return;
+    }
     this.game = startNextRound(this.game);
     this.ready.clear();
     this.addLog(`Round ${this.game.round}: ${this.seats[this.game.current]!.name} starts`);

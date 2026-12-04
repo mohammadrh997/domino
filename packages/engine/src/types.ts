@@ -83,6 +83,11 @@ export interface GameState {
   lastPlayed: number | null;
   phase: Phase;
   roundResult: RoundResult | null;
+  /**
+   * Per player, the numbers they are known not to hold this round: when someone passes,
+   * everyone at the table sees they have nothing for either open end.
+   */
+  missing: number[][];
   /** Every finished round of this game, oldest first. */
   history: RoundRecord[];
   /** Set when phase is 'gameOver'. */

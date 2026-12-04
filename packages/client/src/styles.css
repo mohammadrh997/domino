@@ -339,6 +339,19 @@ button {
   color: var(--cream-dim);
   margin: 0.9rem 0 0;
 }
+.practice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.8rem;
+  margin: 0.9rem 0 0;
+  font-size: 0.85rem;
+}
+.segmented-small button {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+}
 .divider {
   display: flex;
   align-items: center;
@@ -947,6 +960,47 @@ button {
   padding: 0.15rem 0.55rem;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
+/* Turn clock: a ring around the name plate that drains clockwise and turns red near the end. */
+@property --clock {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+.seat-label {
+  position: relative;
+}
+.seat-clock {
+  position: absolute;
+  inset: -4px;
+  border-radius: 11px;
+  padding: 3px;
+  pointer-events: none;
+  background: conic-gradient(var(--clock-color, var(--brass-hi)) var(--clock), rgba(0, 0, 0, 0.25) 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation-name: clock-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+@keyframes clock-drain {
+  from {
+    --clock: 100%;
+    --clock-color: var(--brass-hi);
+  }
+  70% {
+    --clock-color: var(--brass-hi);
+  }
+  71% {
+    --clock-color: #f07a5f;
+  }
+  to {
+    --clock: 0%;
+    --clock-color: #f07a5f;
+  }
+}
 .seat-active .seat-label {
   border-color: var(--brass-hi);
   box-shadow: 0 0 14px rgba(241, 215, 154, 0.35);
@@ -1298,6 +1352,17 @@ button {
   transform: translateY(-14px);
   filter: drop-shadow(0 0 0.35rem var(--brass-hi)) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5));
 }
+/* Any tile can be picked up to rearrange the hand. */
+.hand-tile {
+  cursor: grab;
+  transition: transform 0.15s, opacity 0.15s, filter 0.15s, margin 0.15s;
+}
+.hand-tile.gap-before {
+  margin-left: 30px;
+}
+.hand-tile.gap-after {
+  margin-right: 30px;
+}
 .hand-tile.lifted {
   opacity: 0.2;
   transform: translateY(0) !important;
@@ -1491,13 +1556,6 @@ button {
   z-index: 30;
   max-width: calc(100% - 2rem);
   animation: fade 0.2s ease-out;
-}
-.toast-warn {
-  top: max(0.6rem, env(safe-area-inset-top));
-  bottom: auto;
-  background: #3b2c0e;
-  border-color: rgba(216, 180, 106, 0.55);
-  color: #ffefc6;
 }
 
 /* ---------- Motion and small screens ---------- */
@@ -2161,6 +2219,84 @@ button {
   100% {
     opacity: 0;
     transform: translate(-50%, -40%);
+  }
+}
+
+/* ---------- Connection ---------- */
+
+.conn-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1rem;
+  padding-top: max(0.45rem, env(safe-area-inset-top));
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #2a1a06;
+  background: linear-gradient(180deg, #f1d79a, #d9b062);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  animation: banner-in 0.3s ease-out;
+}
+@keyframes banner-in {
+  from {
+    transform: translateY(-100%);
+  }
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(42, 26, 6, 0.25);
+  border-top-color: #2a1a06;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.seat-toasts {
+  position: fixed;
+  top: 3.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+.seat-toast {
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--cream);
+  background: rgba(20, 12, 6, 0.88);
+  border: 1px solid rgba(216, 180, 106, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  animation: seat-toast-in 3.5s ease forwards;
+}
+@keyframes seat-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  8%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
   }
 }
 

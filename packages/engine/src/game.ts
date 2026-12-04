@@ -60,6 +60,7 @@ export function newGame(mode: Mode, rng: Rng = Math.random): GameState {
     lastPlayed: null,
     phase: 'playing',
     roundResult: null,
+    missing: [],
     history: [],
     winningTeam: null,
   };
@@ -106,6 +107,7 @@ function dealRound(prev: GameState, starter: number | null, rng: Rng): GameState
     lastPlayed: null,
     phase: 'playing',
     roundResult: null,
+    missing: hands.map(() => []),
   };
 }
 
@@ -225,7 +227,12 @@ function draw(state: GameState, player: number): GameState {
 function pass(state: GameState, player: number): GameState {
   if (legalMoves(state, player).length > 0) throw new IllegalActionError('You have a playable tile');
   if (canDraw(state, player)) throw new IllegalActionError('You must draw from the boneyard');
-  return { ...state, current: nextPlayer(state, player) };
+  // Everyone now knows this player has neither open number.
+  const ends = openEnds(state.line);
+  const missing = state.missing.map((m, p) =>
+    p === player && ends ? [...new Set([...m, ends.left, ends.right])].sort() : m,
+  );
+  return { ...state, missing, current: nextPlayer(state, player) };
 }
 
 /** Nobody can move: no tile in any hand fits either end, and nothing left to draw. */

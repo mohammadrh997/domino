@@ -29,10 +29,15 @@ export interface GameController {
     waitingFor: string[];
   };
   end: {
-    /** Present when you may restart (local, or the host online). */
-    onAgain?: () => void;
+    /** Vote for a rematch; it starts when everyone has. */
+    onRematch(): void;
+    /** You already voted and are waiting for others. */
+    waiting: boolean;
+    waitingFor: string[];
+    /** Host only: back to the room screen. */
     onLobby?: () => void;
-    waitingForHost?: string;
+    /** Host only: start the rematch without waiting. */
+    onStartNow?: () => void;
   };
   onQuit(): void;
 }

@@ -4,6 +4,7 @@ import {
   botAction,
   canPass,
   newGame,
+  type BotLevel,
   resolveTimeout,
   startNextRound,
   type Action,
@@ -19,6 +20,8 @@ export interface Settings {
   /** Seconds per turn; 0 = no timer. */
   timer: number;
   name: string;
+  /** How well the bots play in practice games. */
+  bots: BotLevel;
 }
 
 export interface LogEntry {
@@ -95,10 +98,11 @@ export function useLocalGame(settings: Settings) {
   // Bots take their turns.
   useEffect(() => {
     if (state.phase !== 'playing' || state.current === HUMAN) return;
-    const action = botAction(state);
+    const action = botAction(state, Math.random, settings.bots);
     const delay = (action.type === 'draw' ? BOT_DRAW_MS : BOT_PLAY_MS) + (state.line.length === 0 ? DEAL_MS : 0);
     const t = setTimeout(() => act(action), delay);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, act]);
 
   // Stuck on your turn: pass for you.

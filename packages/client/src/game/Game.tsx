@@ -13,6 +13,21 @@ interface Drag {
   x: number;
   y: number;
   hot: End | null;
+  /** Over your own hand: the slot the tile would be moved to. */
+  insertAt: number | null;
+}
+
+/** If the point is over your hand, which slot it falls in (0 = before the first tile). */
+function handSlot(x: number, y: number, draggedKey: string): number | null {
+  const hand = document.querySelector('.hand');
+  const box = hand?.getBoundingClientRect();
+  if (!hand || !box || y < box.top - 30 || y > box.bottom + 10 || x < box.left || x > box.right) return null;
+  const others = [...hand.querySelectorAll<HTMLElement>('[data-tile]')].filter((el) => el.dataset.tile !== draggedKey);
+  const i = others.findIndex((el) => {
+    const r = el.getBoundingClientRect();
+    return x < r.left + r.width / 2;
+  });
+  return i === -1 ? others.length : i;
 }
 
 /** Which board end (if any) is under a screen point. */
@@ -191,7 +206,16 @@ export function Game({ c }: { c: GameController }) {
   // In 4p "Us" is always your team.
   const sideLabel = (side: number) => (teams ? (side === view.yourTeam ? 'Us' : 'Them') : sideNames[side]!);
 
-  const hand = useMemo(() => view.hand.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), [view.hand]);
+  // Your hand starts sorted; drag a tile within it to put it where you like. New tiles go on the end.
+  const [order, setOrder] = useState<string[]>([]);
+  useEffect(() => setOrder([]), [view.round]);
+  const hand = useMemo(() => {
+    const sorted = view.hand.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const byKey = new Map(sorted.map((t) => [tileKey(t), t]));
+    const kept = order.filter((k) => byKey.has(k));
+    const rest = sorted.map(tileKey).filter((k) => !kept.includes(k));
+    return [...kept, ...rest].map((k) => byKey.get(k)!);
+  }, [view.hand, order]);
   const movesFor = (t: Tile) => view.legalMoves.filter((m) => sameTile(m.tile, t));
 
   const ghosts: Ghost[] = useMemo(() => {
@@ -243,7 +267,7 @@ export function Game({ c }: { c: GameController }) {
   handlers.current = { move: onPointerMove, up: onPointerUp, cancel: onPointerCancel };
 
   function onPointerDown(e: RPointerEvent<HTMLButtonElement>, t: Tile) {
-    if (!myTurn || movesFor(t).length === 0 || e.button !== 0) return;
+    if (e.button !== 0) return;
     e.preventDefault();
     press.current = { key: tileKey(t), tile: t, x: e.clientX, y: e.clientY, dragging: false };
     const move = (ev: PointerEvent) => handlers.current.move(ev);
@@ -268,13 +292,22 @@ export function Game({ c }: { c: GameController }) {
   function onPointerMove(e: PointerEvent) {
     const p = press.current;
     if (!p) return;
+    const playable = myTurn && movesFor(p.tile).length > 0;
     if (!p.dragging) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START_PX) return;
       p.dragging = true;
-      setSelected(p.key); // shows where it can go
+      if (playable) setSelected(p.key); // shows where it can go
       sfx.pick();
     }
-    setDrag({ key: p.key, tile: p.tile, x: e.clientX, y: e.clientY, hot: dropTarget(e.clientX, e.clientY) });
+    const insertAt = handSlot(e.clientX, e.clientY, p.key);
+    setDrag({
+      key: p.key,
+      tile: p.tile,
+      x: e.clientX,
+      y: e.clientY,
+      hot: playable && insertAt === null ? dropTarget(e.clientX, e.clientY) : null,
+      insertAt,
+    });
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -286,7 +319,17 @@ export function Game({ c }: { c: GameController }) {
       return;
     }
     setDrag(null);
-    const moves = movesFor(p.tile);
+    // Dropped back in your hand: move it to that spot.
+    const slot = handSlot(e.clientX, e.clientY, p.key);
+    if (slot !== null) {
+      const keys = hand.map(tileKey).filter((k) => k !== p.key);
+      keys.splice(slot, 0, p.key);
+      setOrder(keys);
+      setSelected(null);
+      sfx.count();
+      return;
+    }
+    const moves = myTurn ? movesFor(p.tile) : [];
     const hot = dropTarget(e.clientX, e.clientY);
     const end: End | null = hot && moves.some((m) => m.end === hot) ? hot : null;
     if (end) {
@@ -295,10 +338,10 @@ export function Game({ c }: { c: GameController }) {
     }
     // Let go away from the board: the tile slides back into your hand.
     setSelected(null);
-    const slot = document.querySelector(`[data-tile="${p.key}"]`)?.getBoundingClientRect();
-    if (slot) {
-      const x = slot.left + slot.width / 2;
-      const y = slot.top + slot.height / 2;
+    const home = document.querySelector(`[data-tile="${p.key}"]`)?.getBoundingClientRect();
+    if (home) {
+      const x = home.left + home.width / 2;
+      const y = home.top + home.height / 2;
       const id = Date.now();
       setSnap({ key: p.key, tile: p.tile, x, y, dx: e.clientX - x, dy: e.clientY - y, id });
       setTimeout(() => setSnap((s) => (s?.id === id ? null : s)), 320);
@@ -399,6 +442,11 @@ export function Game({ c }: { c: GameController }) {
             revealed={view.revealedHands?.[player] ?? null}
             winner={counted && marked.has(player)}
             reaction={bubbles[player] ?? null}
+            clock={
+              view.phase === 'playing' && view.current === player && c.timerSeconds > 0 && c.turnRemainingMs !== null
+                ? { key: turnKey, totalMs: c.timerSeconds * 1000, remainingMs: c.turnRemainingMs }
+                : null
+            }
           />
         ))}
 
@@ -506,6 +554,11 @@ export function Game({ c }: { c: GameController }) {
           {hand.map((t, i) => {
             const key = tileKey(t);
             const playable = myTurn && movesFor(t).length > 0;
+            // While a tile is dragged over the hand, open a gap where it would land.
+            const others = drag ? hand.filter((h) => tileKey(h) !== drag.key) : [];
+            const pos = others.findIndex((h) => tileKey(h) === key);
+            const gapBefore = drag?.insertAt != null && pos !== -1 && drag.insertAt === pos;
+            const gapAfter = drag?.insertAt != null && pos !== -1 && pos === others.length - 1 && drag.insertAt === others.length;
             return (
               <button
                 key={key}
@@ -515,6 +568,8 @@ export function Game({ c }: { c: GameController }) {
                   myTurn && !playable ? 'dim' : '',
                   selected === key ? 'selected' : '',
                   drag?.key === key || snap?.key === key ? 'lifted' : '',
+                  gapBefore ? 'gap-before' : '',
+                  gapAfter ? 'gap-after' : '',
                 ].join(' ')}
                 data-tile={key}
                 style={{ '--i': i } as CSSProperties}
@@ -522,7 +577,7 @@ export function Game({ c }: { c: GameController }) {
                 onClick={(e) => e.detail === 0 && onTapTile(t)}
                 onPointerDown={(e) => onPointerDown(e, t)}
                 onContextMenu={(e) => e.preventDefault()}
-                disabled={!playable}
+                aria-disabled={!playable}
                 aria-label={`Tile ${t[0]} ${t[1]}`}
               >
                 <TileSvg top={t[0]} bottom={t[1]} />
@@ -559,6 +614,18 @@ export function Game({ c }: { c: GameController }) {
   );
 }
 
+/** A brass ring around someone's name plate that drains as their turn clock runs down. */
+function SeatClock({ totalMs, remainingMs }: { totalMs: number; remainingMs: number }) {
+  const [delay] = useState(() => -Math.max(0, totalMs - remainingMs));
+  return (
+    <span
+      className="seat-clock"
+      style={{ animationDuration: `${totalMs}ms`, animationDelay: `${delay}ms` }}
+      aria-hidden
+    />
+  );
+}
+
 /** Counts down from whatever was left when your turn began (mounted fresh each turn). */
 function TimerBar({ totalMs, remainingMs }: { totalMs: number; remainingMs: number }) {
   const [delay] = useState(() => -Math.max(0, totalMs - remainingMs));
@@ -582,6 +649,7 @@ function Seat({
   revealed,
   winner,
   reaction,
+  clock,
 }: {
   pos: SeatPos;
   name: string;
@@ -595,6 +663,8 @@ function Seat({
   revealed: Tile[] | null;
   winner: boolean;
   reaction: { text: string; id: number } | null;
+  /** Their turn clock, when the room has a timer. */
+  clock: { key: string; totalMs: number; remainingMs: number } | null;
 }) {
   const side = pos !== 'top';
   return (
@@ -619,6 +689,7 @@ function Seat({
         </span>
       )}
       <div className="seat-label">
+        {clock && <SeatClock key={clock.key} totalMs={clock.totalMs} remainingMs={clock.remainingMs} />}
         {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
         {partner && <span className="tag">partner</span>}

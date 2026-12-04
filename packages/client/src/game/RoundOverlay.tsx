@@ -55,19 +55,28 @@ export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardPro
 
       <div className="round-card-actions">
         {gameOver ? (
-          c.end.onAgain ? (
+          c.end.waiting ? (
+            <>
+              <p className="waiting">
+                Rematch! Waiting for {c.end.waitingFor.length ? c.end.waitingFor.join(', ') : 'everyone'}…
+              </p>
+              {c.end.onStartNow && (
+                <button className="link-btn" onClick={c.end.onStartNow}>
+                  Start now
+                </button>
+              )}
+            </>
+          ) : (
             <>
               {c.end.onLobby && (
                 <button className="btn" onClick={c.end.onLobby}>
                   Back to room
                 </button>
               )}
-              <button className="btn btn-primary" onClick={c.end.onAgain}>
-                Play again
+              <button className="btn btn-primary" onClick={c.end.onRematch} autoFocus>
+                Rematch
               </button>
             </>
-          ) : (
-            <p className="waiting">Waiting for {c.end.waitingForHost ?? 'the host'} to start again…</p>
           )
         ) : c.round.waiting ? (
           <p className="waiting">

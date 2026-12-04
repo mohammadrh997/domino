@@ -230,6 +230,20 @@ describe('playing', () => {
     expect(room.game!.round).toBe(2);
   });
 
+  it('a rematch starts once everyone taps Rematch', () => {
+    const { room } = makeRoom('draw2');
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.game = { ...room.game!, phase: 'gameOver', scores: [100, 20], winningTeam: 0 };
+    room.markReady('friend-id-1');
+    expect(room.game!.phase).toBe('gameOver');
+    expect(room.viewFor('host-id-1').ready).toEqual([1]);
+    room.markReady('host-id-1');
+    expect(room.game!.phase).toBe('playing');
+    expect(room.game!.round).toBe(1);
+    expect(room.game!.scores).toEqual([0, 0]);
+  });
+
   it('a player dropping out does not hold up the next round', () => {
     const { room } = makeRoom('draw2');
     room.join('friend-id-1', 'Sam');

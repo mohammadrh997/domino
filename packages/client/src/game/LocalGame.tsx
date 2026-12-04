@@ -37,7 +37,7 @@ export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: ()
     react,
     reaction,
     round: { onNext: g.nextRound, waiting: false, waitingFor: [] },
-    end: { onAgain: g.restart },
+    end: { onRematch: g.restart, waiting: false, waitingFor: [] },
     onQuit,
   };
   return <Game c={c} />;
