@@ -35,6 +35,8 @@ export function seatNames(settings: Settings): string[] {
 }
 
 const BOT_PLAY_MS = 850;
+/** The first tile of a round waits for the deal animation. */
+const DEAL_MS = 1000;
 /** Nothing to play and nothing to draw: you pass on your own after this. */
 const AUTO_PASS_MS = 1100;
 const BOT_DRAW_MS = 350;
@@ -94,7 +96,8 @@ export function useLocalGame(settings: Settings) {
   useEffect(() => {
     if (state.phase !== 'playing' || state.current === HUMAN) return;
     const action = botAction(state);
-    const t = setTimeout(() => act(action), action.type === 'draw' ? BOT_DRAW_MS : BOT_PLAY_MS);
+    const delay = (action.type === 'draw' ? BOT_DRAW_MS : BOT_PLAY_MS) + (state.line.length === 0 ? DEAL_MS : 0);
+    const t = setTimeout(() => act(action), delay);
     return () => clearTimeout(t);
   }, [state, act]);
 

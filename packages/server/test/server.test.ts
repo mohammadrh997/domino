@@ -70,6 +70,19 @@ describe('server over sockets', () => {
     expect(server.rooms.get(code)!.seats[1]!.connected).toBe(true);
   });
 
+  it('a reaction reaches everyone in the room, and unknown text is dropped', async () => {
+    const a = client('react-player-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'draw2', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const b = client('react-player-b');
+    await b.emitWithAck('room:join', { code, name: 'B' });
+
+    const got = new Promise<{ seat: number; text: string }>((res) => b.on('room:reaction', res));
+    a.emit('game:react', { text: '<script>' }); // not on the list: ignored
+    a.emit('game:react', { text: '😂' });
+    expect(await got).toMatchObject({ seat: 0, text: '😂' });
+  });
+
   it('a wrong code gives a clear error', async () => {
     const c = client('lost-player-1');
     const r = await c.emitWithAck('room:join', { code: 'ZZZZ', name: 'X' });

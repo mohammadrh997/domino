@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import type { Ack, Action, ClientToServer, Mode, RoomView, ServerToClient } from '@domino/engine';
+import type { Ack, Action, ClientToServer, Mode, Reaction, RoomView, ServerToClient } from '@domino/engine';
 
 type Client = Socket<ServerToClient, ClientToServer>;
 
@@ -34,6 +34,7 @@ export function useRoom() {
   const [status, setStatus] = useState<RoomStatus>('connecting');
   /** Set when we get bounced out of a room (e.g. the server restarted). */
   const [notice, setNotice] = useState<string | null>(null);
+  const [reaction, setReaction] = useState<Reaction | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   viewRef.current = view;
 
@@ -59,6 +60,7 @@ export function useRoom() {
     };
     const onDisconnect = () => setStatus('offline');
     s.on('room:state', onState);
+    s.on('room:reaction', setReaction);
     s.on('room:gone', onGone);
     s.on('connect', onConnect);
     s.on('disconnect', onDisconnect);
@@ -66,6 +68,7 @@ export function useRoom() {
     if (s.connected) setStatus('online');
     return () => {
       s.off('room:state', onState);
+      s.off('room:reaction', setReaction);
       s.off('room:gone', onGone);
       s.off('connect', onConnect);
       s.off('disconnect', onDisconnect);
@@ -99,6 +102,8 @@ export function useRoom() {
     again: () => call((s) => s.emitWithAck('game:again')),
     act: (action: Action) => call((s) => s.emitWithAck('game:action', { action })),
     ready: () => getSocket().emit('game:ready'),
+    reaction,
+    react: (text: string) => getSocket().emit('game:react', { text }),
   };
 }
 

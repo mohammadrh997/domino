@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { handPips, openEnds, otherPip, sameTile, tileKey, type End, type Tile } from '@domino/engine';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
+import { handPips, openEnds, otherPip, REACTIONS, sameTile, tileKey, type End, type Tile } from '@domino/engine';
 import { Board, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
-import { sfx } from '../sound';
+import { buzz, sfx } from '../sound';
 import type { GameController } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
@@ -28,6 +28,41 @@ function overBoard(x: number, y: number): boolean {
   return document.elementsFromPoint(x, y).some((el) => el.closest('.board-wrap'));
 }
 
+/** The board end whose glowing spot is closest to a screen point. */
+function nearestEnd(x: number, y: number): End | null {
+  let best: End | null = null;
+  let bestD = Infinity;
+  for (const el of document.querySelectorAll('.board-wrap [data-end]')) {
+    const r = el.getBoundingClientRect();
+    const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
+    if (d < bestD) {
+      bestD = d;
+      best = el.getAttribute('data-end') as End;
+    }
+  }
+  return best;
+}
+
+/** Where a dragged tile would go: the spot under it, or the closest one while over the board. */
+function dropTarget(x: number, y: number): End | null {
+  return endAt(x, y) ?? (overBoard(x, y) ? nearestEnd(x, y) : null);
+}
+
+/** A tile let go in the wrong place, sliding back into the hand. */
+interface SnapBack {
+  key: string;
+  tile: Tile;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  id: number;
+}
+
+/** Dealing: one tile to each seat in turn, this far apart (matches the CSS). */
+const DEAL_STEP_MS = 30;
+const DEAL_ANIM_MS = DEAL_STEP_MS * 4 * 8 + 500;
+
 const DRAG_START_PX = 8;
 
 type SeatPos = 'top' | 'left' | 'right';
@@ -45,6 +80,63 @@ export function Game({ c }: { c: GameController }) {
   const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean } | null>(null);
   const [muted, setMuted] = useMuted();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [snap, setSnap] = useState<SnapBack | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // The reaction menu closes on a tap anywhere else, or Escape.
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      if (!el?.closest('.react-palette, .react-btn')) setPaletteOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPaletteOpen(false);
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [paletteOpen]);
+
+  // Quick reactions: the newest one per seat floats up for a moment.
+  const [bubbles, setBubbles] = useState<Record<number, { text: string; id: number }>>({});
+  useEffect(() => {
+    const r = c.reaction;
+    if (!r) return;
+    setBubbles((b) => ({ ...b, [r.seat]: { text: r.text, id: r.id } }));
+    sfx.count();
+    const t = setTimeout(
+      () =>
+        setBubbles((b) => {
+          if (b[r.seat]?.id !== r.id) return b;
+          const next = { ...b };
+          delete next[r.seat];
+          return next;
+        }),
+      2600,
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.reaction?.id]);
+
+  // A fresh round: tiles are dealt out to every seat.
+  const [dealing, setDealing] = useState(false);
+  const fresh = view.phase === 'playing' && view.line.length === 0;
+  useEffect(() => {
+    if (!fresh) return;
+    setDealing(true);
+    let n = 0;
+    const ticks = setInterval(() => {
+      sfx.deal();
+      if (++n >= 9) clearInterval(ticks);
+    }, DEAL_STEP_MS * 3);
+    const t = setTimeout(() => setDealing(false), DEAL_ANIM_MS);
+    return () => {
+      clearTimeout(t);
+      clearInterval(ticks);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.round, fresh]);
   useEffect(() => {
     if (!sheetOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSheetOpen(false);
@@ -182,7 +274,7 @@ export function Game({ c }: { c: GameController }) {
       setSelected(p.key); // shows where it can go
       sfx.pick();
     }
-    setDrag({ key: p.key, tile: p.tile, x: e.clientX, y: e.clientY, hot: endAt(e.clientX, e.clientY) });
+    setDrag({ key: p.key, tile: p.tile, x: e.clientX, y: e.clientY, hot: dropTarget(e.clientX, e.clientY) });
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -195,12 +287,23 @@ export function Game({ c }: { c: GameController }) {
     }
     setDrag(null);
     const moves = movesFor(p.tile);
-    const hot = endAt(e.clientX, e.clientY);
-    let end: End | null = hot && moves.some((m) => m.end === hot) ? hot : null;
-    // Dropped anywhere on the board and it only fits one way: play it there.
-    if (!end && moves.length === 1 && overBoard(e.clientX, e.clientY)) end = moves[0]!.end;
-    if (end) c.act({ type: 'play', player: me, tile: p.tile, end });
-    else if (moves.length === 1) setSelected(null);
+    const hot = dropTarget(e.clientX, e.clientY);
+    const end: End | null = hot && moves.some((m) => m.end === hot) ? hot : null;
+    if (end) {
+      c.act({ type: 'play', player: me, tile: p.tile, end });
+      return;
+    }
+    // Let go away from the board: the tile slides back into your hand.
+    setSelected(null);
+    const slot = document.querySelector(`[data-tile="${p.key}"]`)?.getBoundingClientRect();
+    if (slot) {
+      const x = slot.left + slot.width / 2;
+      const y = slot.top + slot.height / 2;
+      const id = Date.now();
+      setSnap({ key: p.key, tile: p.tile, x, y, dx: e.clientX - x, dy: e.clientY - y, id });
+      setTimeout(() => setSnap((s) => (s?.id === id ? null : s)), 320);
+      buzz(15);
+    }
   }
 
   function onPointerCancel() {
@@ -230,9 +333,11 @@ export function Game({ c }: { c: GameController }) {
           { player: (me + 2) % 4, pos: 'top' },
           { player: (me + 3) % 4, pos: 'left' },
         ];
+  const edgeOf = (player: number) =>
+    player === me ? 'bottom' : around.find((a) => a.player === player)?.pos ?? 'top';
 
   return (
-    <div className={`game game-${players}p ${roundOver ? 'game-round-over' : ''}`}>
+    <div className={`game game-${players}p ${roundOver ? 'game-round-over' : ''} ${dealing ? 'dealing' : ''}`}>
       <header className="topbar">
         <button className="link-btn" onClick={c.onQuit} aria-label="Leave the game">
           ← {c.roomCode ? 'Leave' : 'Menu'}
@@ -293,10 +398,18 @@ export function Game({ c }: { c: GameController }) {
             passId={passed?.seat === player ? passed.id : null}
             revealed={view.revealedHands?.[player] ?? null}
             winner={counted && marked.has(player)}
+            reaction={bubbles[player] ?? null}
           />
         ))}
 
-        <div className="board-wrap">
+        <div className={`board-wrap ${drag ? 'board-dragging' : ''}`}>
+          {(['bottom', 'right', 'top', 'left'] as const).map((edge) => (
+            <div
+              key={edge}
+              className={`turn-edge turn-edge-${edge} ${view.phase === 'playing' && edgeOf(view.current) === edge ? 'on' : ''}`}
+              aria-hidden
+            />
+          ))}
           <Board
             line={view.line}
             ghosts={ghosts}
@@ -332,6 +445,37 @@ export function Game({ c }: { c: GameController }) {
       )}
 
       <footer className={`me ${myTurn ? 'me-active' : ''}`}>
+        {bubbles[me] && (
+          <span key={bubbles[me].id} className="react-bubble react-bubble-me" dir="auto">
+            {bubbles[me].text}
+          </span>
+        )}
+        <button
+          className={`react-btn ${paletteOpen ? 'open' : ''}`}
+          onClick={() => setPaletteOpen((o) => !o)}
+          aria-label="Send a reaction"
+          aria-expanded={paletteOpen}
+        >
+          😊
+        </button>
+        {paletteOpen && (
+          <div className="react-palette" role="menu">
+            {REACTIONS.map((r) => (
+              <button
+                key={r}
+                role="menuitem"
+                dir="auto"
+                className={r.length <= 2 ? 'react-emoji' : 'react-phrase'}
+                onClick={() => {
+                  c.react(r);
+                  setPaletteOpen(false);
+                }}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
         {roundOver && counted && <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />}
         <div className="me-bar">
           <span className="me-name">
@@ -359,7 +503,7 @@ export function Game({ c }: { c: GameController }) {
           )}
         </div>
         <div className="hand">
-          {hand.map((t) => {
+          {hand.map((t, i) => {
             const key = tileKey(t);
             const playable = myTurn && movesFor(t).length > 0;
             return (
@@ -370,8 +514,10 @@ export function Game({ c }: { c: GameController }) {
                   playable ? 'playable' : '',
                   myTurn && !playable ? 'dim' : '',
                   selected === key ? 'selected' : '',
-                  drag?.key === key ? 'lifted' : '',
+                  drag?.key === key || snap?.key === key ? 'lifted' : '',
                 ].join(' ')}
+                data-tile={key}
+                style={{ '--i': i } as CSSProperties}
                 // Mouse and touch go through the pointer handlers; keyboard "clicks" (detail 0) still work.
                 onClick={(e) => e.detail === 0 && onTapTile(t)}
                 onPointerDown={(e) => onPointerDown(e, t)}
@@ -391,6 +537,17 @@ export function Game({ c }: { c: GameController }) {
           )}
         </div>
       </footer>
+
+      {snap && (
+        <div
+          key={snap.id}
+          className="drag-tile snap-back"
+          style={{ left: snap.x, top: snap.y, '--dx': `${snap.dx}px`, '--dy': `${snap.dy}px` } as CSSProperties}
+          aria-hidden
+        >
+          <TileSvg top={snap.tile[0]} bottom={snap.tile[1]} />
+        </div>
+      )}
 
       {drag && (
         <div className="drag-tile" style={{ left: drag.x, top: drag.y }} aria-hidden>
@@ -424,6 +581,7 @@ function Seat({
   passId,
   revealed,
   winner,
+  reaction,
 }: {
   pos: SeatPos;
   name: string;
@@ -436,6 +594,7 @@ function Seat({
   /** Face-up tiles once the round is over. */
   revealed: Tile[] | null;
   winner: boolean;
+  reaction: { text: string; id: number } | null;
 }) {
   const side = pos !== 'top';
   return (
@@ -449,6 +608,11 @@ function Seat({
         winner ? 'seat-winner' : '',
       ].join(' ')}
     >
+      {reaction && (
+        <span key={reaction.id} className="react-bubble" dir="auto">
+          {reaction.text}
+        </span>
+      )}
       {passId !== null && (
         <span key={passId} className="pass-bubble">
           Pass
@@ -493,11 +657,16 @@ function Seat({
           {/* Seats at the sides hold their tiles lying sideways, stacked in one column. */}
           {Array.from({ length: count }, (_, i) =>
             pos === 'top' ? (
-              <svg key={i} viewBox="-0.52 -1.02 1.04 2.04" className="back-tile">
+              <svg key={i} viewBox="-0.52 -1.02 1.04 2.04" className="back-tile" style={{ '--i': i } as CSSProperties}>
                 <TileBack />
               </svg>
             ) : (
-              <svg key={i} viewBox="-1.02 -0.52 2.04 1.04" className="back-tile back-tile-side">
+              <svg
+                key={i}
+                viewBox="-1.02 -0.52 2.04 1.04"
+                className="back-tile back-tile-side"
+                style={{ '--i': i } as CSSProperties}
+              >
                 <g transform="rotate(90)">
                   <TileBack />
                 </g>

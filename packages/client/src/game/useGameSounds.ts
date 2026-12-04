@@ -56,7 +56,7 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
         if (view.phase === 'gameOver') {
           if (view.winningTeam === view.yourTeam) sfx.fanfare();
           else sfx.lose();
-        } else if (r.winningTeam === null) sfx.pass();
+        } else if (r.winningTeam === null) sfx.knock();
         else if (r.winningTeam === view.yourTeam) sfx.win();
         else sfx.lose();
       }, REVEAL_PAUSE_MS + COUNT_MS + 150);

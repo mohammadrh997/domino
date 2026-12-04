@@ -135,34 +135,120 @@ function out(ac: AudioContext): AudioNode {
   return master.node;
 }
 
+/**
+ * Noise ringing through a narrow band-pass filter: the short, woody "tock" of a hard
+ * little block. Real impacts are noisy, not pure tones, which is why this sounds less
+ * electronic than sine partials.
+ */
+function resonance(ac: AudioContext, at: number, freq: number, q: number, decay: number, gain: number) {
+  const src = ac.createBufferSource();
+  src.buffer = noise(ac);
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = freq;
+  bp.Q.value = q;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+  src.connect(bp).connect(g).connect(out(ac));
+  src.start(at, Math.random() * 0.3);
+  src.stop(at + decay + 0.02);
+}
+
+/** A low, dull knock: low-passed noise, the table top taking the hit. */
+function thud(ac: AudioContext, at: number, freq: number, decay: number, gain: number) {
+  const src = ac.createBufferSource();
+  src.buffer = noise(ac);
+  const lp = ac.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = freq;
+  lp.Q.value = 2.5;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+  src.connect(lp).connect(g).connect(out(ac));
+  src.start(at, Math.random() * 0.3);
+  src.stop(at + decay + 0.02);
+}
+
+/** One hard tile-on-tile contact. `size` 1 is a full slap, smaller is a light tap. */
+function clack(ac: AudioContext, at: number, pitch: number, size: number) {
+  click(ac, at, 0.45 * size, 0.003);
+  resonance(ac, at, 2050 * pitch, 14, 0.045, 4 * size);
+  resonance(ac, at, 3250 * pitch, 16, 0.032, 2.6 * size);
+  resonance(ac, at, 4900 * pitch, 18, 0.022, 1.4 * size);
+}
+
+/** A real recording, if one is put at /sounds/play.mp3 (optional; otherwise the synthesised clack). */
+let sample: AudioBuffer | null | undefined;
+function loadSample(ac: AudioContext) {
+  if (sample !== undefined) return;
+  sample = null;
+  fetch('/sounds/play.mp3')
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+    .then((b) => ac.decodeAudioData(b))
+    .then((buf) => (sample = buf))
+    .catch(() => {});
+}
+
+/** Say a word out loud with the device's own voice. */
+function say(text: string) {
+  if (muted || typeof speechSynthesis === 'undefined') return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    u.pitch = 0.9;
+    u.volume = 0.9;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch {
+    /* no voice on this device */
+  }
+}
+
 export const sfx = {
   /**
-   * A tile slapped down on a wooden table: a crack, the tile's short bony ring, the table's
-   * low knock, then a smaller second clack as it bumps into the tile next to it.
+   * A tile slapped down onto the line: a hard clack against the tile it joins, the table's dull
+   * knock underneath, and often a tiny second tap as it settles.
    */
   play() {
     const ac = audio();
     if (!ac) return;
+    loadSample(ac);
     const t = ac.currentTime + 0.005;
-    const pitch = vary(1, 0.06);
-    // The slap.
-    click(ac, t, 0.9, 0.006);
-    ring(ac, t, [
-      [2350 * pitch, 0.055, 0.2],
-      [3780 * pitch, 0.04, 0.13],
-      [5420 * pitch, 0.028, 0.08],
-      [7300 * pitch, 0.018, 0.04],
-    ]);
-    // The table under it.
-    tone(ac, t, vary(150), 0.09, 0.42, 'sine', 70);
-    burst(ac, t, 0.035, 700, 1.2, 0.18);
-    // Knocking against the neighbouring tile.
-    const t2 = t + vary(0.045, 0.3);
-    click(ac, t2, 0.35, 0.005);
-    ring(ac, t2, [
-      [2900 * pitch, 0.03, 0.09],
-      [4650 * pitch, 0.022, 0.05],
-    ]);
+    if (sample) {
+      const src = ac.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = vary(1, 0.05);
+      src.connect(out(ac));
+      src.start(t);
+      return;
+    }
+    const pitch = vary(1, 0.07);
+    clack(ac, t, pitch, 1);
+    thud(ac, t, 220, 0.07, 2.2);
+    if (Math.random() < 0.7) clack(ac, t + vary(0.028, 0.35), pitch * 1.04, 0.32);
+  },
+  /** Knock knock on the table: the way players pass in real life. */
+  knock() {
+    const ac = audio();
+    if (!ac) return;
+    const t = ac.currentTime;
+    for (const dt of [0, 0.16]) {
+      thud(ac, t + dt, 320, 0.09, 3);
+      resonance(ac, t + dt, 900, 6, 0.05, 1.5);
+    }
+  },
+  /** Someone passed: knock on the table and say it. */
+  pass() {
+    sfx.knock();
+    setTimeout(() => say('Pass'), 280);
+  },
+  /** Sliding a tile out of the boneyard. */
+  draw() {
+    const ac = audio();
+    if (!ac) return;
+    burst(ac, ac.currentTime, 0.16, 900, 0.9, 0.18, 2400);
   },
   /** One soft tick while pips are being counted. */
   count() {
@@ -172,19 +258,13 @@ export const sfx = {
     click(ac, t, 0.18, 0.004);
     ring(ac, t, [[vary(1900, 0.03), 0.03, 0.05]]);
   },
-  /** Sliding a tile out of the boneyard. */
-  draw() {
-    const ac = audio();
-    if (!ac) return;
-    burst(ac, ac.currentTime, 0.16, 900, 0.9, 0.18, 2400);
-  },
-  /** A soft knock: someone passed. */
-  pass() {
+  /** A tile sliding across the table as it is dealt. */
+  deal() {
     const ac = audio();
     if (!ac) return;
     const t = ac.currentTime;
-    tone(ac, t, 240, 0.09, 0.2, 'sine', 150);
-    tone(ac, t + 0.11, 240, 0.09, 0.16, 'sine', 150);
+    burst(ac, t, 0.06, vary(1800, 0.15), 1.4, 0.07, 3200);
+    click(ac, t + 0.05, 0.12, 0.004);
   },
   /** Your turn. */
   turn() {

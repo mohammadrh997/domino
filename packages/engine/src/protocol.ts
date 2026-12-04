@@ -5,6 +5,29 @@ import type { PlayerView } from './view';
 
 export const TIMER_CHOICES = [0, 15, 30, 60] as const;
 
+/** Quick reactions a player can pop up over their seat. Only these are sent on. */
+export const REACTIONS = [
+  '👍',
+  '😂',
+  '😮',
+  '😎',
+  '🔥',
+  '😡',
+  'Nice!',
+  'Good game',
+  'Hurry up 😅',
+  'Oops!',
+  'انت زمال ؟',
+  'الله بالخير',
+] as const;
+
+export interface Reaction {
+  seat: number;
+  text: string;
+  /** Unique per reaction, so the same one twice still shows twice. */
+  id: number;
+}
+
 export interface SeatView {
   seat: number;
   name: string;
@@ -51,12 +74,15 @@ export interface ClientToServer {
   'game:action': (p: { action: Action }, ack: (r: Ack) => void) => void;
   'game:ready': () => void;
   'game:again': (ack: (r: Ack) => void) => void;
+  'game:react': (p: { text: string }) => void;
 }
 
 export interface ServerToClient {
   'room:state': (view: RoomView) => void;
   /** You are no longer in the room (you left, or the room closed). */
   'room:gone': (p: { reason: string }) => void;
+  /** Someone in the room sent a quick reaction. */
+  'room:reaction': (r: Reaction) => void;
 }
 
 export function normalizeCode(code: string): string {

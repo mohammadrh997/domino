@@ -1,4 +1,4 @@
-import type { Action, LogLine, PlayerView } from '@domino/engine';
+import type { Action, LogLine, PlayerView, Reaction } from '@domino/engine';
 
 /**
  * Everything the game screen needs, whether the game runs here (vs bots)
@@ -18,6 +18,10 @@ export interface GameController {
   log: LogLine[];
   roomCode?: string;
   act(action: Action): void;
+  /** Send a quick reaction (one of REACTIONS). */
+  react(text: string): void;
+  /** The newest reaction from anyone at the table. */
+  reaction: Reaction | null;
   round: {
     onNext(): void;
     /** You already pressed Next round and are waiting for others. */

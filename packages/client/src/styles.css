@@ -392,6 +392,155 @@ button {
 .room-card {
   width: min(520px, 100%);
 }
+
+/* The room code on little ivory tiles. */
+.code-tiles {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.7rem 0 1rem;
+}
+.code-tile {
+  width: 3.1rem;
+  height: 3.9rem;
+  display: grid;
+  place-items: center;
+  font-family: var(--serif);
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: #22160a;
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 35% 25%, #fffaf0, #f1e6cc 65%, #ddcda8);
+  box-shadow:
+    inset 0 -3px 0 rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 #fff,
+    0 6px 14px rgba(0, 0, 0, 0.45);
+  animation: deal-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.1) backwards;
+  --deal-x: 0;
+  --deal-y: -30px;
+}
+.invite-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+}
+.btn-share {
+  font-size: 1.05rem;
+}
+
+/* Seats drawn around a little felt table. */
+.mini-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-areas: '. top .' 'left felt right' '. bottom .';
+  align-items: center;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: 1.2rem 0 0.4rem;
+}
+.mini-table-2p {
+  grid-template-areas: 'top top top' 'felt felt felt' 'bottom bottom bottom';
+}
+.mini-felt {
+  grid-area: felt;
+  width: 100%;
+  min-height: 6.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  padding: 0.6rem;
+  text-align: center;
+  border-radius: 16px;
+  background:
+    var(--felt-weave),
+    radial-gradient(ellipse at 50% 40%, var(--felt-1), var(--felt-2) 60%, var(--felt-3));
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.5),
+    0 0 0 2px rgba(216, 180, 106, 0.45),
+    0 0 0 7px var(--walnut-3),
+    0 0 0 8px #1a0f08;
+}
+.mini-table-2p .mini-felt {
+  max-width: 260px;
+}
+.mini-felt strong {
+  font-family: var(--serif);
+  font-size: 1.1rem;
+}
+.mini-felt small {
+  color: var(--cream-dim);
+  font-size: 0.75rem;
+}
+.table-seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.45rem 0.6rem;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.28));
+  border: 1px solid rgba(216, 180, 106, 0.35);
+  animation: panel-in 0.3s ease-out;
+}
+.table-seat-top {
+  grid-area: top;
+}
+.table-seat-bottom {
+  grid-area: bottom;
+}
+.table-seat-left {
+  grid-area: left;
+}
+.table-seat-right {
+  grid-area: right;
+}
+.table-seat.mine {
+  border-color: var(--brass-hi);
+  box-shadow: 0 0 14px rgba(241, 215, 154, 0.3);
+}
+.table-seat.open {
+  border-style: dashed;
+  background: rgba(0, 0, 0, 0.15);
+}
+.table-seat-name {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-seat.open .table-seat-name {
+  white-space: normal;
+  text-align: center;
+  font-weight: 500;
+  color: var(--cream-dim);
+  font-style: italic;
+}
+.table-seat-tags {
+  display: flex;
+  gap: 0.25rem;
+}
+.table-seat-tags:empty {
+  display: none;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8a7a66;
+}
+.dot-on {
+  background: #6fdc8c;
+  box-shadow: 0 0 6px #6fdc8c;
+}
 .room-head {
   display: flex;
   justify-content: space-between;
@@ -1361,6 +1510,10 @@ button {
   .confetti,
   .panel,
   .pass-bubble,
+  .react-bubble,
+  .snap-back,
+  .dealing .hand-tile,
+  .dealing .back-tile,
   .me-active::before {
     animation: none !important;
   }
@@ -1704,7 +1857,328 @@ button {
   overflow-y: auto;
 }
 
+
+/* ---------- Whose turn: a warm glow along that player's side of the felt ---------- */
+
+.turn-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.turn-edge.on {
+  opacity: 1;
+}
+.turn-edge::after {
+  content: '';
+  position: absolute;
+  background: var(--brass-hi);
+  border-radius: 3px;
+  box-shadow: 0 0 14px 3px rgba(241, 215, 154, 0.75);
+}
+.turn-edge-bottom {
+  background: linear-gradient(0deg, rgba(241, 215, 154, 0.22), transparent 26%);
+}
+.turn-edge-bottom::after {
+  left: 30%;
+  right: 30%;
+  bottom: 3px;
+  height: 3px;
+}
+.turn-edge-top {
+  background: linear-gradient(180deg, rgba(241, 215, 154, 0.22), transparent 26%);
+}
+.turn-edge-top::after {
+  left: 30%;
+  right: 30%;
+  top: 3px;
+  height: 3px;
+}
+.turn-edge-left {
+  background: linear-gradient(90deg, rgba(241, 215, 154, 0.22), transparent 26%);
+}
+.turn-edge-left::after {
+  top: 30%;
+  bottom: 30%;
+  left: 3px;
+  width: 3px;
+}
+.turn-edge-right {
+  background: linear-gradient(270deg, rgba(241, 215, 154, 0.22), transparent 26%);
+}
+.turn-edge-right::after {
+  top: 30%;
+  bottom: 30%;
+  right: 3px;
+  width: 3px;
+}
+
+/* ---------- Dealing: tiles slide out from the middle to every seat ---------- */
+
+.me {
+  --deal-off: 0ms;
+  --deal-x: 0;
+  --deal-y: -40vh;
+}
+.seat-right {
+  --deal-off: 30ms;
+  --deal-x: -28vw;
+  --deal-y: 0;
+}
+.seat-top {
+  --deal-off: 60ms;
+  --deal-x: 0;
+  --deal-y: 30vh;
+}
+.game-2p .seat-top {
+  --deal-off: 30ms;
+}
+.seat-left {
+  --deal-off: 90ms;
+  --deal-x: 28vw;
+  --deal-y: 0;
+}
+.dealing .hand-tile,
+.dealing .back-tile {
+  animation: deal-in 0.42s cubic-bezier(0.2, 0.8, 0.3, 1.1) backwards;
+  animation-delay: calc(var(--i, 0) * 120ms + var(--deal-off));
+}
+.game-2p.dealing .hand-tile,
+.game-2p.dealing .back-tile {
+  animation-delay: calc(var(--i, 0) * 60ms + var(--deal-off));
+}
+@keyframes deal-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--deal-x), var(--deal-y)) scale(0.6) rotate(12deg);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* ---------- Dragging ---------- */
+
+.board-dragging .ghost {
+  opacity: 0.85;
+}
+.ghost-hot .ghost-ring {
+  fill: rgba(241, 215, 154, 0.28);
+}
+/* Let go in the wrong place: back into the hand it goes. */
+.snap-back {
+  animation: snap-back 0.3s cubic-bezier(0.3, 0.7, 0.3, 1) forwards;
+}
+@keyframes snap-back {
+  from {
+    transform: translate(calc(-50% + var(--dx)), calc(-60% + var(--dy))) rotate(-6deg) scale(1.12);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+}
+
+/* ---------- Quick reactions ---------- */
+
+.react-btn {
+  position: absolute;
+  right: 0.8rem;
+  top: -1.4rem;
+  z-index: 6;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  border: 1px solid var(--brass);
+  background: var(--grain), linear-gradient(180deg, var(--walnut-3), var(--walnut-1));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.react-btn:hover,
+.react-btn.open {
+  transform: scale(1.08);
+  border-color: var(--brass-hi);
+}
+.react-palette {
+  position: absolute;
+  right: 0.6rem;
+  bottom: calc(100% + 1.6rem);
+  z-index: 7;
+  width: min(300px, calc(100vw - 1.2rem));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.6rem;
+  border-radius: 16px;
+  background: var(--grain), linear-gradient(170deg, var(--walnut-3), var(--walnut-1));
+  border: 1px solid var(--brass);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+  animation: panel-in 0.2s ease-out;
+}
+.react-palette button {
+  border: 1px solid rgba(216, 180, 106, 0.3);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--cream);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.1s;
+}
+.react-palette button:hover {
+  background: rgba(216, 180, 106, 0.25);
+  transform: scale(1.06);
+}
+.react-emoji {
+  font-size: 1.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.react-phrase {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.45rem 0.7rem;
+}
+.react-bubble {
+  position: absolute;
+  left: 50%;
+  top: -0.3rem;
+  z-index: 4;
+  transform: translate(-50%, -100%);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #2a1a06;
+  background: #fffaf0;
+  border-radius: 16px;
+  padding: 0.3rem 0.8rem;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: react-pop 2.6s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+.seat-top .react-bubble {
+  top: auto;
+  bottom: -0.3rem;
+  transform: translate(-50%, 100%);
+  animation-name: react-pop-down;
+}
+.react-bubble-me {
+  top: auto;
+  bottom: calc(100% + 0.8rem);
+  transform: translate(-50%, 0);
+  animation-name: react-pop-me;
+  font-size: 1.4rem;
+}
+/* Side seats: the bubble pops out sideways, towards the board. */
+.seat-left .react-bubble,
+.seat-left .pass-bubble,
+.seat-right .react-bubble,
+.seat-right .pass-bubble {
+  top: 0;
+  transform: none;
+  animation-name: react-pop-side;
+}
+.seat-left .react-bubble,
+.seat-left .pass-bubble {
+  left: calc(100% - 0.4rem);
+  transform-origin: left center;
+}
+.seat-right .react-bubble,
+.seat-right .pass-bubble {
+  left: auto;
+  right: calc(100% - 0.4rem);
+  transform-origin: right center;
+}
+.seat-left .pass-bubble::after,
+.seat-right .pass-bubble::after {
+  display: none;
+}
+@keyframes react-pop-side {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+@keyframes react-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(0.4);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -140%);
+  }
+}
+@keyframes react-pop-down {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 60%) scale(0.4);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, 100%) scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 140%);
+  }
+}
+@keyframes react-pop-me {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 30%) scale(0.4);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -40%);
+  }
+}
+
 @media (max-width: 560px) {
+  .mini-table {
+    gap: 0.35rem;
+  }
+  .table-seat {
+    padding: 0.35rem 0.4rem;
+  }
+  .table-seat-name {
+    font-size: 0.85rem;
+  }
+  .code-tile {
+    width: 2.7rem;
+    height: 3.4rem;
+    font-size: 1.9rem;
+  }
   .topbar {
     padding: 0.4rem 0.6rem;
   }
@@ -1796,5 +2270,155 @@ button {
   }
   .reveal li {
     grid-template-columns: 5.5rem 1fr auto;
+  }
+}
+
+/* ---------- Phone turned sideways: everything slimmer so the board gets the middle ---------- */
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar {
+    padding: 0.15rem 0.7rem;
+    padding-top: max(0.15rem, env(safe-area-inset-top));
+  }
+  .score {
+    padding: 0.05rem 0.5rem;
+  }
+  .score-value {
+    font-size: 1rem;
+  }
+  .score-name {
+    font-size: 0.65rem;
+  }
+  .score-target span {
+    font-size: 0.55rem;
+  }
+  .score-target b {
+    font-size: 0.85rem;
+  }
+  .round-label .icon-btn {
+    padding: 0.2rem;
+  }
+  .table {
+    padding: 0.15rem max(0.4rem, env(safe-area-inset-left)) 0.15rem max(0.4rem, env(safe-area-inset-right));
+    gap: 0.15rem;
+  }
+  .seat {
+    padding: 0.1rem 0.25rem;
+    gap: 0.15rem;
+  }
+  /* The player across: name beside the tiles, to save height. */
+  .seat-top {
+    flex-direction: row;
+  }
+  .seat-label {
+    font-size: 0.72rem;
+    padding: 0.05rem 0.4rem;
+  }
+  .seat-left .seat-label,
+  .seat-right .seat-label {
+    flex-direction: column;
+    gap: 0;
+  }
+  .tag {
+    font-size: 0.55rem;
+  }
+  .back-tile {
+    width: 17px;
+    margin-left: 3px;
+  }
+  .back-tile-side {
+    width: 34px;
+    margin-top: 2px;
+  }
+  .open-tile {
+    width: 20px;
+  }
+  .open-tile-side {
+    width: 40px;
+  }
+  .seat-count,
+  .seat-pips {
+    font-size: 0.75rem;
+  }
+  .board-wrap {
+    margin: 7px 6px;
+    border-radius: 14px;
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+      inset 0 4px 14px rgba(0, 0, 0, 0.55),
+      0 0 0 2px rgba(216, 180, 106, 0.45),
+      0 0 0 6px var(--walnut-3),
+      0 0 0 7px #1a0f08;
+  }
+  .log {
+    font-size: 0.65rem;
+  }
+  .me {
+    padding: 0.1rem 0.7rem;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+  .me-bar {
+    min-height: 1.4rem;
+  }
+  .me-name {
+    display: none;
+  }
+  .me-bar {
+    grid-template-columns: 1fr auto;
+  }
+  .status {
+    font-size: 0.75rem;
+  }
+  .timer-track {
+    height: 3px;
+    margin: 0.1rem 0 0.15rem;
+  }
+  .hand {
+    padding: 3px 6px 2px;
+    gap: 4px;
+  }
+  .hand-tile {
+    flex-basis: 28px;
+  }
+  .hand-pips {
+    font-size: 1rem;
+  }
+  .drag-tile {
+    width: 40px;
+  }
+  .react-btn {
+    width: 2.1rem;
+    height: 2.1rem;
+    top: -1.05rem;
+    font-size: 1.05rem;
+  }
+  .react-palette {
+    bottom: calc(100% + 1.2rem);
+  }
+  .round-card-compact {
+    margin: 0.1rem auto 0.2rem;
+    padding: 0.35rem 0.7rem 0.4rem;
+  }
+  .round-card-compact .round-card-title {
+    display: none;
+  }
+  .round-card-compact .verdict-text {
+    font-size: 0.95rem;
+  }
+  .round-card-compact .verdict-points {
+    font-size: 1.2rem;
+  }
+  .round-card-compact .round-card-why {
+    margin: 0;
+    font-size: 0.7rem;
+  }
+  .round-card-compact .btn {
+    padding: 0.35rem 0.9rem;
+  }
+  .pass-bubble {
+    font-size: 1rem;
+  }
+  .sheet-pop {
+    padding-top: 2.4rem;
   }
 }

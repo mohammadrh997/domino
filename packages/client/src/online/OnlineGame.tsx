@@ -21,6 +21,8 @@ export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomV
     turnRemainingMs: view.turnRemainingMs,
     log: view.log,
     roomCode: view.code,
+    react: room.react,
+    reaction: room.reaction,
     act: async (action) => {
       const r = await room.act(action);
       if (!r.ok) onError(r.error);

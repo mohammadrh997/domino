@@ -23,6 +23,8 @@ export interface RoomTiming {
   disconnectGraceMs: number;
   /** A player with nothing to play (and nothing to draw) passes on their own after this. */
   autoPassMs: number;
+  /** Extra wait before the first tile of a round, while the deal animation plays. */
+  dealMs?: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
@@ -30,6 +32,7 @@ export const DEFAULT_TIMING: RoomTiming = {
   botDrawMs: 350,
   disconnectGraceMs: 20_000,
   autoPassMs: 1_100,
+  dealMs: 1_000,
 };
 
 interface Seat {
@@ -299,7 +302,8 @@ export class Room {
       const action = botAction(g);
       this.botTimer = setTimeout(
         () => this.safely(() => this.apply(action)),
-        action.type === 'draw' ? this.timing.botDrawMs : this.timing.botPlayMs,
+        (action.type === 'draw' ? this.timing.botDrawMs : this.timing.botPlayMs) +
+          (g.line.length === 0 ? (this.timing.dealMs ?? 0) : 0),
       );
       return;
     }

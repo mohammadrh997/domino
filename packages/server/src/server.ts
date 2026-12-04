@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { Server, type Socket } from 'socket.io';
-import { normalizeCode, type Ack, type ClientToServer, type ServerToClient } from '@domino/engine';
+import { normalizeCode, REACTIONS, type Ack, type ClientToServer, type ServerToClient } from '@domino/engine';
 import { DEFAULT_TIMING, Room, RoomError, type RoomTiming } from './room';
 
 type IO = Server<ClientToServer, ServerToClient>;
@@ -10,6 +10,8 @@ type ClientSocket = Socket<ClientToServer, ServerToClient>;
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
 const ROOM_IDLE_MS = 30 * 60_000;
+/** Shortest gap between two reactions from one player. */
+const REACT_GAP_MS = 800;
 
 export interface ServerOptions {
   port?: number;
@@ -90,6 +92,7 @@ export function startServer(opts: ServerOptions = {}) {
     socketOfPlayer.get(playerId)?.disconnect(true);
     socketOfPlayer.set(playerId, socket);
 
+    let lastReactAt = 0;
     const room = () => {
       const code = roomOfPlayer.get(playerId);
       const r = code ? rooms.get(code) : undefined;
@@ -138,6 +141,24 @@ export function startServer(opts: ServerOptions = {}) {
     socket.on('game:action', (p, ack) => handle(ack, () => (room().act(playerId, p.action), {})));
     socket.on('game:again', (ack) => handle(ack, () => (room().playAgain(playerId), {})));
     socket.on('game:ready', () => handle(undefined, () => (room().markReady(playerId), {})));
+    socket.on('game:react', (p) =>
+      handle(undefined, () => {
+        const text = String(p?.text ?? '');
+        if (!(REACTIONS as readonly string[]).includes(text)) throw new RoomError('Unknown reaction');
+        // A little breathing room so nobody can flood the table.
+        const now = Date.now();
+        if (now - lastReactAt < REACT_GAP_MS) return {};
+        lastReactAt = now;
+        const r = room();
+        const seat = r.seatOf(playerId);
+        if (seat === null) throw new RoomError('You are not seated');
+        const msg = { seat, text, id: now * 10 + seat };
+        for (const s of r.seats) {
+          if (s.kind === 'human' && s.playerId) socketOfPlayer.get(s.playerId)?.emit('room:reaction', msg);
+        }
+        return {};
+      }),
+    );
 
     socket.on('disconnect', () => {
       if (socketOfPlayer.get(playerId) !== socket) return; // replaced by a newer tab
