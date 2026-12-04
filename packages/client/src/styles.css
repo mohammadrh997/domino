@@ -718,9 +718,6 @@ button {
   padding: 0.2rem 0.75rem;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
 }
-.score-mine {
-  border-color: var(--brass);
-}
 .score-name {
   font-size: 0.75rem;
   color: var(--cream-dim);
@@ -738,23 +735,16 @@ button {
   color: var(--brass-hi);
   font-variant-numeric: tabular-nums lining-nums;
 }
-.score-target {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1.05;
-  font-family: var(--serif);
+/* Us and Them are always the same size, side by side. */
+.topbar .scores {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+}
+.topbar .score {
+  justify-content: center;
+}
+.score-target .score-value {
   color: var(--cream);
-}
-.score-target span {
-  font-size: 0.7rem;
-  font-style: italic;
-  opacity: 0.85;
-}
-.score-target b {
-  font-size: 1.05rem;
-  color: var(--brass-hi);
-  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* The table: seats around a felt play area set into a walnut rim. */
@@ -2301,6 +2291,15 @@ button {
 }
 
 @media (max-width: 560px) {
+  .wide-only {
+    display: none;
+  }
+  .scores {
+    gap: 0.3rem;
+  }
+  .score {
+    gap: 0.3rem;
+  }
   .mini-table {
     gap: 0.35rem;
   }
@@ -2320,12 +2319,6 @@ button {
   }
   .round-text {
     display: none;
-  }
-  .score-target span {
-    font-size: 0.6rem;
-  }
-  .score-target b {
-    font-size: 0.95rem;
   }
   .score {
     padding: 0.15rem 0.55rem;
@@ -2424,12 +2417,6 @@ button {
   }
   .score-name {
     font-size: 0.65rem;
-  }
-  .score-target span {
-    font-size: 0.55rem;
-  }
-  .score-target b {
-    font-size: 0.85rem;
   }
   .round-label .icon-btn {
     padding: 0.2rem;

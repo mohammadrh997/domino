@@ -383,7 +383,7 @@ export function Game({ c }: { c: GameController }) {
     <div className={`game game-${players}p ${roundOver ? 'game-round-over' : ''} ${dealing ? 'dealing' : ''}`}>
       <header className="topbar">
         <button className="link-btn" onClick={c.onQuit} aria-label="Leave the game">
-          ← {c.roomCode ? 'Leave' : 'Menu'}
+          ← <span className="wide-only">{c.roomCode ? 'Leave' : 'Menu'}</span>
         </button>
         <div
           className="scores"
@@ -400,9 +400,11 @@ export function Game({ c }: { c: GameController }) {
               </span>
             </div>
           ))}
-          <div className="score-target" title={`First side to ${view.targetScore} wins`}>
-            <span>first to</span>
-            <b>{view.targetScore}</b>
+          <div className="score score-target" title={`First side to ${view.targetScore} wins`}>
+            <span className="score-name">
+              <span className="wide-only">First </span>to
+            </span>
+            <span className="score-value">{view.targetScore}</span>
           </div>
         </div>
         <div className="round-label">
@@ -435,7 +437,6 @@ export function Game({ c }: { c: GameController }) {
             name={names[player]!}
             count={view.handCounts[player]!}
             active={view.phase === 'playing' && view.current === player}
-            partner={teams && player % 2 === me % 2}
             offline={c.offline[player]!}
             bot={c.bots[player]!}
             passId={passed?.seat === player ? passed.id : null}
@@ -642,7 +643,6 @@ function Seat({
   name,
   count,
   active,
-  partner,
   offline,
   bot,
   passId,
@@ -655,7 +655,6 @@ function Seat({
   name: string;
   count: number;
   active: boolean;
-  partner: boolean;
   offline: boolean;
   bot: boolean;
   passId: number | null;
@@ -692,7 +691,6 @@ function Seat({
         {clock && <SeatClock key={clock.key} totalMs={clock.totalMs} remainingMs={clock.remainingMs} />}
         {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
-        {partner && <span className="tag">partner</span>}
         {bot && <span className="tag tag-dim">bot</span>}
         {offline && <span className="tag tag-dim">offline</span>}
         {active && (

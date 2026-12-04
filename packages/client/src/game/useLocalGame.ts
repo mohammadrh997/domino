@@ -4,6 +4,7 @@ import {
   botAction,
   canPass,
   newGame,
+  pickBotNames,
   type BotLevel,
   resolveTimeout,
   startNextRound,
@@ -32,9 +33,10 @@ export interface LogEntry {
   text: string;
 }
 
+/** You, then a random name for each bot. Picked once per practice session. */
 export function seatNames(settings: Settings): string[] {
   const you = settings.name.trim() || 'You';
-  return settings.mode === 'draw2' ? [you, 'Bot'] : [you, 'Bot 1', 'Bot 2', 'Bot 3'];
+  return [you, ...pickBotNames(settings.mode === 'draw2' ? 1 : 3, [you])];
 }
 
 const BOT_PLAY_MS = 850;
@@ -47,7 +49,7 @@ const BOT_DRAW_MS = 350;
 let nextLogId = 1;
 
 export function useLocalGame(settings: Settings) {
-  const names = seatNames(settings);
+  const [names] = useState(() => seatNames(settings));
   const [state, setState] = useState<GameState>(() => newGame(settings.mode));
   const stateRef = useRef(state);
   const [log, setLog] = useState<LogEntry[]>([]);

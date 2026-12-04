@@ -230,6 +230,15 @@ describe('playing', () => {
     expect(room.game!.round).toBe(2);
   });
 
+  it('bots get different names from the list', () => {
+    const { room } = makeRoom();
+    room.start('host-id-1');
+    const bots = room.seats.filter((s) => s.kind === 'bot').map((s) => s.name);
+    expect(bots).toHaveLength(3);
+    expect(new Set(bots).size).toBe(3);
+    for (const n of bots) expect(n).not.toMatch(/^Bot /);
+  });
+
   it('a rematch starts once everyone taps Rematch', () => {
     const { room } = makeRoom('draw2');
     room.join('friend-id-1', 'Sam');

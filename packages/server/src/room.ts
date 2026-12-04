@@ -5,6 +5,7 @@ import {
   cleanName,
   MODES,
   newGame,
+  pickBotNames,
   playerView,
   resolveTimeout,
   startNextRound,
@@ -85,6 +86,11 @@ export class Room {
   // Seats
   // -------------------------------------------------------------------------
 
+  /** A bot name nobody at the table is using. */
+  private freeBotName(): string {
+    return pickBotNames(1, this.seats.filter((s) => s.kind !== 'empty').map((s) => s.name))[0]!;
+  }
+
   seatOf(playerId: string): number | null {
     const i = this.seats.findIndex((s) => s.kind === 'human' && s.playerId === playerId);
     return i === -1 ? null : i;
@@ -120,7 +126,7 @@ export class Room {
     if (i === null) return;
     const name = this.seats[i]!.name;
     // Mid-game a bot keeps your tiles; in the lobby the seat opens up.
-    this.seats[i] = this.game ? { kind: 'bot', playerId: null, name: botName(i), connected: true } : { ...EMPTY };
+    this.seats[i] = this.game ? { kind: 'bot', playerId: null, name: this.freeBotName(), connected: true } : { ...EMPTY };
     if (this.game) {
       this.addLog(`${name} left; a bot is playing their tiles`);
       this.schedule(); // if it was their turn, the bot plays now
@@ -185,7 +191,9 @@ export class Room {
   start(playerId: string): void {
     this.requireHost(playerId);
     if (this.game) throw new RoomError('The game has already started');
-    this.seats = this.seats.map((s, i) => (s.kind === 'empty' ? { kind: 'bot', playerId: null, name: botName(i), connected: true } : s));
+    for (const [i, s] of this.seats.entries()) {
+      if (s.kind === 'empty') this.seats[i] = { kind: 'bot', playerId: null, name: this.freeBotName(), connected: true };
+    }
     this.beginGame();
   }
 
@@ -403,9 +411,6 @@ export class Room {
   }
 }
 
-function botName(seat: number): string {
-  return `Bot ${seat + 1}`;
-}
 
 function validTimer(t: number): number {
   return (TIMER_CHOICES as readonly number[]).includes(t) ? t : 30;
