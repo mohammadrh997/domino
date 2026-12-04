@@ -19,7 +19,7 @@ export interface VoiceUi {
   muted: boolean;
   /** You're talking right now. */
   speaking: boolean;
-  /** Per seat; null if not in voice (and for your own seat). */
+  /** Per seat, then watchers by slot; null if not in voice (and for you). */
   seats: (SeatVoiceUi | null)[];
   join(): void;
   leave(): void;
@@ -68,4 +68,8 @@ export interface GameController {
   };
   onQuit(): void;
   voice?: VoiceUi;
+  /** People watching instead of playing (online). Slots are for voice and reactions. */
+  watchers?: { slot: number; name: string; isYou: boolean }[];
+  /** You're watching: take over the bot in `seat`. */
+  onTakeSeat?: (seat: number) => void;
 }

@@ -5,6 +5,8 @@ import type { GameState, Mode, Move, Phase, PlacedTile, RoundRecord, RoundResult
 /** What one player is allowed to see. The server sends this, never the full state. */
 export interface PlayerView {
   mode: Mode;
+  /** Watching, not playing: no hand, no moves, seen from seat 0's side of the table. */
+  spectating: boolean;
   you: number;
   yourTeam: number;
   hand: Tile[];
@@ -33,6 +35,7 @@ export function playerView(state: GameState, player: number): PlayerView {
   const over = state.phase !== 'playing';
   return {
     mode: state.mode,
+    spectating: false,
     you: player,
     yourTeam: teamOf(state, player),
     hand: state.hands[player]!.slice(),
@@ -52,6 +55,22 @@ export function playerView(state: GameState, player: number): PlayerView {
     revealedHands: over ? state.hands.map((h) => h.slice()) : null,
     history: state.history.slice(),
     winningTeam: state.winningTeam,
+  };
+}
+
+/**
+ * What someone watching sees: only what's on the table (the line, tile counts, scores),
+ * from seat 0's side. Hands show once the round is over, as they do for players.
+ */
+export function spectatorView(state: GameState): PlayerView {
+  const v = playerView(state, 0);
+  return {
+    ...v,
+    spectating: true,
+    hand: v.revealedHands ? v.revealedHands[0]!.slice() : [],
+    legalMoves: [],
+    canDraw: false,
+    canPass: false,
   };
 }
 

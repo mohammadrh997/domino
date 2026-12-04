@@ -23,6 +23,8 @@ export function OnlineGame({
   const [predicted, setPredicted] = useState<{ base: PlayerView; view: PlayerView } | null>(null);
   const game = predicted?.base === serverGame ? predicted.view : serverGame;
   const names = view.seats.map((s) => s.name);
+  // Watchers don't vote on the next round or a rematch: they just wait with everyone.
+  const waiting = view.watching || (view.you !== null && view.ready.includes(view.you));
   const waitingFor = view.seats
     .filter((s) => s.kind === 'human' && s.connected && !view.ready.includes(s.seat))
     .map((s) => (s.isYou ? 'you' : s.name));
@@ -51,12 +53,12 @@ export function OnlineGame({
     },
     round: {
       onNext: room.ready,
-      waiting: view.you !== null && view.ready.includes(view.you),
+      waiting,
       waitingFor,
     },
     end: {
       onRematch: room.ready,
-      waiting: view.you !== null && view.ready.includes(view.you),
+      waiting,
       waitingFor,
       ...(view.isHost && {
         onStartNow: async () => {
@@ -70,9 +72,16 @@ export function OnlineGame({
       }),
     },
     onQuit: () => {
-      if (confirm('Leave this game? A bot will play your tiles.')) room.leave();
+      if (view.watching || confirm('Leave this game? A bot will play your tiles.')) room.leave();
     },
     voice: voiceUi(voice, view),
+    watchers: view.watchers.map((w) => ({ slot: w.slot, name: w.name, isYou: w.isYou })),
+    onTakeSeat: view.watching
+      ? async (seat: number) => {
+          const r = await room.seat(seat);
+          if (!r.ok) onError(r.error);
+        }
+      : undefined,
   };
   return (
     <>

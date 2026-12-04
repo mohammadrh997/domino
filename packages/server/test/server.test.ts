@@ -145,6 +145,39 @@ describe('server over sockets', () => {
     expect(code).toBeTruthy();
   });
 
+  it('watchers: join a full table, see no hands, react and talk by their slot', async () => {
+    const a = client('watch-player-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'draw2', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const b = client('watch-player-b');
+    await b.emitWithAck('room:join', { code, name: 'B' });
+    const w = client('watch-player-w');
+    expect(await w.emitWithAck('room:join', { code, name: 'W' })).toEqual({ ok: true, seat: null });
+
+    const watcherSeesGame = nextState(w, (v) => v.phase === 'game');
+    await a.emitWithAck('room:start');
+    const wv = await watcherSeesGame;
+    expect(wv).toMatchObject({ you: null, watching: true });
+    expect(wv.watchers).toEqual([expect.objectContaining({ slot: 4, name: 'W', isYou: true })]);
+    expect(wv.game).toMatchObject({ spectating: true, hand: [] });
+
+    // A reaction from the watcher reaches the players, marked with the watcher's slot.
+    const got = new Promise<{ seat: number; text: string }>((res) => a.on('room:reaction', res));
+    w.emit('game:react', { text: '🔥' });
+    expect(await got).toMatchObject({ seat: 4, text: '🔥' });
+
+    // Voice between a player and the watcher.
+    const aOn = nextState(w, (v) => v.seats[0]!.voice !== null);
+    a.emit('voice:set', { on: true, muted: false });
+    const aSession = (await aOn).seats[0]!.voice!.session;
+    const wOn = nextState(a, (v) => v.watchers[0]?.voice != null);
+    w.emit('voice:set', { on: true, muted: false });
+    const wSession = (await wOn).watchers[0]!.voice!.session;
+    const signal = new Promise<{ from: number; session: number }>((res) => a.on('voice:signal', res));
+    w.emit('voice:signal', { to: 0, session: aSession, data: { kind: 'description', type: 'offer', sdp: 'v=0' } });
+    expect(await signal).toMatchObject({ from: 4, session: wSession });
+  });
+
   it('a wrong code gives a clear error', async () => {
     const c = client('lost-player-1');
     const r = await c.emitWithAck('room:join', { code: 'ZZZZ', name: 'X' });

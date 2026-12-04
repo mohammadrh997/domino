@@ -4,13 +4,16 @@ import {
   botAction,
   canPass,
   cleanName,
+  MAX_WATCHERS,
   MODES,
   newGame,
   pickBotNames,
   playerView,
   resolveTimeout,
+  spectatorView,
   startNextRound,
   TIMER_CHOICES,
+  WATCHER_SLOT_BASE,
   type Action,
   type BotLevel,
   type GameState,
@@ -48,6 +51,16 @@ interface Seat {
   voice?: SeatVoice | null;
 }
 
+/** Someone in the room who's watching instead of playing. */
+interface Watcher {
+  playerId: string;
+  name: string;
+  connected: boolean;
+  /** Fixed while they watch: WATCHER_SLOT_BASE and up. */
+  slot: number;
+  voice?: SeatVoice | null;
+}
+
 /** Voice sessions are numbered across all rooms; only "is it the same one" matters. */
 let voiceSessions = 0;
 
@@ -66,6 +79,7 @@ export class Room {
   bots: BotLevel;
   hostId: string;
   seats: Seat[];
+  watchers: Watcher[] = [];
   game: GameState | null = null;
   ready = new Set<number>();
   log: LogLine[] = [];
@@ -107,12 +121,28 @@ export class Room {
     return i === -1 ? null : i;
   }
 
+  watcherOf(playerId: string): Watcher | null {
+    return this.watchers.find((w) => w.playerId === playerId) ?? null;
+  }
+
   humans(): Seat[] {
     return this.seats.filter((s) => s.kind === 'human');
   }
 
-  /** Take a seat. Rejoining with the same id gets your old seat back. Mid-game you replace a bot. */
-  join(playerId: string, name: string): number {
+  /** Everyone in the room: players and watchers. */
+  members(): { playerId: string; connected: boolean }[] {
+    return [
+      ...this.humans().map((s) => ({ playerId: s.playerId!, connected: s.connected })),
+      ...this.watchers.map((w) => ({ playerId: w.playerId, connected: w.connected })),
+    ];
+  }
+
+  /**
+   * Come into the room. Rejoining with the same id puts you back where you were. Otherwise you
+   * get an open seat, or (table full, or a game already running) you watch. Returns your seat,
+   * or null when watching.
+   */
+  join(playerId: string, name: string): number | null {
     const existing = this.seatOf(playerId);
     if (existing !== null) {
       const seat = this.seats[existing]!;
@@ -121,37 +151,73 @@ export class Room {
       this.changed();
       return existing;
     }
-    const free = this.seats.findIndex((s) => (this.game ? s.kind === 'bot' : s.kind === 'empty'));
-    if (free === -1) throw new RoomError('This room is full');
-    this.seats[free] = { kind: 'human', playerId, name: cleanName(name), connected: true };
-    if (this.game) {
-      this.addLog(`${this.seats[free]!.name} took over a bot's seat`);
-      this.schedule(); // it may have been that bot's turn
+    const watcher = this.watcherOf(playerId);
+    if (watcher) {
+      watcher.connected = true;
+      watcher.name = cleanName(name || watcher.name);
+      this.changed();
+      return null;
     }
+    const free = this.game ? -1 : this.seats.findIndex((s) => s.kind === 'empty');
+    if (free !== -1) {
+      this.seats[free] = { kind: 'human', playerId, name: cleanName(name), connected: true };
+      this.changed();
+      return free;
+    }
+    this.addWatcher({ playerId, name: cleanName(name), connected: true });
     this.changed();
-    return free;
+    return null;
+  }
+
+  private addWatcher(w: Omit<Watcher, 'slot'>): Watcher {
+    if (this.watchers.length >= MAX_WATCHERS) throw new RoomError('This room is full');
+    let slot = WATCHER_SLOT_BASE;
+    while (this.watchers.some((x) => x.slot === slot)) slot++;
+    const watcher = { ...w, slot };
+    this.watchers.push(watcher);
+    return watcher;
   }
 
   leave(playerId: string): void {
+    const watcher = this.watcherOf(playerId);
+    if (watcher) {
+      this.watchers = this.watchers.filter((w) => w !== watcher);
+      this.passHost(playerId);
+      this.changed();
+      return;
+    }
     const i = this.seatOf(playerId);
     if (i === null) return;
     const name = this.seats[i]!.name;
-    // Mid-game a bot keeps your tiles; in the lobby the seat opens up.
-    this.seats[i] = this.game ? { kind: 'bot', playerId: null, name: this.freeBotName(), connected: true } : { ...EMPTY };
-    if (this.game) {
-      this.addLog(`${name} left; a bot is playing their tiles`);
-      this.schedule(); // if it was their turn, the bot plays now
-    }
-    this.ready.delete(i);
-    if (this.hostId === playerId) {
-      const next = this.humans()[0];
-      if (next?.playerId) this.hostId = next.playerId;
-    }
+    this.vacate(i);
+    if (this.game) this.addLog(`${name} left; a bot is playing their tiles`);
+    this.passHost(playerId);
     this.changed();
     this.maybeStartNextRound();
   }
 
+  /** Mid-game a bot keeps the tiles; in the lobby the seat opens up. */
+  private vacate(i: number): void {
+    this.seats[i] = this.game ? { kind: 'bot', playerId: null, name: this.freeBotName(), connected: true } : { ...EMPTY };
+    this.ready.delete(i);
+    if (this.game) this.schedule(); // if it was their turn, the bot plays now
+  }
+
+  /** The host left: someone at the table takes over, or else a watcher. */
+  private passHost(leaving: string): void {
+    if (this.hostId !== leaving) return;
+    const next = this.humans()[0]?.playerId ?? this.watchers[0]?.playerId;
+    if (next) this.hostId = next;
+  }
+
   setConnected(playerId: string, connected: boolean): void {
+    const watcher = this.watcherOf(playerId);
+    if (watcher) {
+      watcher.connected = connected;
+      if (!connected) watcher.voice = null;
+      this.changed();
+      return;
+    }
     const i = this.seatOf(playerId);
     if (i === null) return;
     this.seats[i]!.connected = connected;
@@ -162,38 +228,92 @@ export class Room {
     if (!connected) this.maybeStartNextRound();
   }
 
+  /**
+   * Sit in seat `to`: move to another open seat (before the game), or sit down from watching.
+   * Mid-game a watcher can only take over a bot's seat.
+   */
   moveSeat(playerId: string, to: number): void {
+    if (!Number.isInteger(to) || to < 0 || to >= this.seats.length) throw new RoomError('No such seat');
+    const target = this.seats[to]!;
+    const watcher = this.watcherOf(playerId);
+    if (watcher) {
+      if (this.game ? target.kind !== 'bot' : target.kind !== 'empty') throw new RoomError('That seat is taken');
+      this.watchers = this.watchers.filter((w) => w !== watcher);
+      const seat: Seat = { kind: 'human', playerId, name: watcher.name, connected: watcher.connected, voice: watcher.voice ?? null };
+      this.renewVoice(seat); // others now reach them at a seat
+      this.seats[to] = seat;
+      if (this.game) {
+        this.addLog(`${seat.name} took over a bot's seat`);
+        this.schedule(); // it may have been that bot's turn
+      }
+      this.changed();
+      return;
+    }
     if (this.game) throw new RoomError('The game has started');
     const from = this.seatOf(playerId);
     if (from === null) throw new RoomError('You are not in this room');
-    if (to < 0 || to >= this.seats.length) throw new RoomError('No such seat');
-    if (this.seats[to]!.kind !== 'empty') throw new RoomError('That seat is taken');
+    if (target.kind !== 'empty') throw new RoomError('That seat is taken');
     this.seats[to] = this.seats[from]!;
     this.seats[from] = { ...EMPTY };
     this.renewVoice(this.seats[to]!); // others now reach them at a new seat
     this.changed();
   }
 
+  /** Get up from the table and watch. Mid-game a bot takes over your tiles. */
+  watch(playerId: string): void {
+    const i = this.seatOf(playerId);
+    if (i === null) {
+      if (this.watcherOf(playerId)) return;
+      throw new RoomError('You are not in this room');
+    }
+    const seat = this.seats[i]!;
+    const watcher = this.addWatcher({ playerId, name: seat.name, connected: seat.connected, voice: seat.voice ?? null });
+    this.renewVoice(watcher);
+    this.vacate(i);
+    if (this.game) this.addLog(`${seat.name} is watching now; a bot is playing their tiles`);
+    this.changed();
+    this.maybeStartNextRound();
+  }
+
   // -------------------------------------------------------------------------
   // Voice chat (the server only keeps who's in it; voice goes between the players)
   // -------------------------------------------------------------------------
 
+  /** A player's seat, or a watcher's slot. */
+  slotOf(playerId: string): number | null {
+    return this.seatOf(playerId) ?? this.watcherOf(playerId)?.slot ?? null;
+  }
+
+  private memberAt(slot: number): Seat | Watcher | null {
+    if (slot < WATCHER_SLOT_BASE) {
+      const s = this.seats[slot];
+      return s?.kind === 'human' ? s : null;
+    }
+    return this.watchers.find((w) => w.slot === slot) ?? null;
+  }
+
   setVoice(playerId: string, on: boolean, muted: boolean): void {
-    const i = this.seatOf(playerId);
-    if (i === null) throw new RoomError('You are not seated');
-    const seat = this.seats[i]!;
-    seat.voice = on ? { muted: !!muted, session: seat.voice?.session ?? ++voiceSessions } : null;
+    const slot = this.slotOf(playerId);
+    const m = slot === null ? null : this.memberAt(slot);
+    if (!m) throw new RoomError('You are not in this room');
+    m.voice = on ? { muted: !!muted, session: m.voice?.session ?? ++voiceSessions } : null;
     this.changed();
   }
 
-  /** The player in `seat` if they're in voice session `session` right now. */
-  voicePeer(seat: number, session: number): string | null {
-    const s = this.seats[seat];
-    return s?.kind === 'human' && s.playerId && s.voice?.session === session ? s.playerId : null;
+  /** Your voice chat, if you're in it. */
+  voiceOf(playerId: string): SeatVoice | null {
+    const slot = this.slotOf(playerId);
+    return (slot === null ? null : this.memberAt(slot)?.voice) ?? null;
   }
 
-  private renewVoice(seat: Seat) {
-    if (seat.voice) seat.voice = { ...seat.voice, session: ++voiceSessions };
+  /** The player at `slot` if they're in voice session `session` right now. */
+  voicePeer(slot: number, session: number): string | null {
+    const m = this.memberAt(slot);
+    return m?.playerId && m.voice?.session === session ? m.playerId : null;
+  }
+
+  private renewVoice(m: Seat | Watcher) {
+    if (m.voice) m.voice = { ...m.voice, session: ++voiceSessions };
   }
 
   updateSettings(playerId: string, settings: { mode: Mode; timer: number; bots?: BotLevel }): void {
@@ -231,6 +351,7 @@ export class Room {
   start(playerId: string): void {
     this.requireHost(playerId);
     if (this.game) throw new RoomError('The game has already started');
+    if (this.humans().length === 0) throw new RoomError('Somebody has to sit at the table first');
     for (const [i, s] of this.seats.entries()) {
       if (s.kind === 'empty') this.seats[i] = { kind: 'bot', playerId: null, name: this.freeBotName(), connected: true };
     }
@@ -412,6 +533,7 @@ export class Room {
 
   viewFor(playerId: string): RoomView {
     const you = this.seatOf(playerId);
+    const watching = you === null && this.watcherOf(playerId) !== null;
     const g = this.game;
     return {
       code: this.code,
@@ -420,6 +542,7 @@ export class Room {
       bots: this.bots,
       phase: g ? 'game' : 'lobby',
       you,
+      watching,
       isHost: this.hostId === playerId,
       seats: this.seats.map((s, i) => ({
         seat: i,
@@ -430,8 +553,16 @@ export class Room {
         isYou: i === you,
         voice: s.kind === 'human' ? (s.voice ?? null) : null,
       })),
-      // Only your own hand goes out: playerView hides everyone else's.
-      game: g && you !== null ? playerView(g, you) : null,
+      watchers: this.watchers.map((w) => ({
+        slot: w.slot,
+        name: w.name,
+        connected: w.connected,
+        isHost: w.playerId === this.hostId,
+        isYou: w.playerId === playerId,
+        voice: w.voice ?? null,
+      })),
+      // Only your own hand goes out: playerView hides everyone else's. Watchers see no hands.
+      game: !g ? null : you !== null ? playerView(g, you) : watching ? spectatorView(g) : null,
       turnRemainingMs: this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       ready: [...this.ready],
       log: this.log.slice(-6),

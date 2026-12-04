@@ -29,7 +29,7 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
     prev.current = view;
     if (!p || p.round !== view.round) {
       // New round: say whose turn it is if it's yours.
-      if (view.phase === 'playing' && view.current === view.you) setTimeout(() => sfx.turn(), 400);
+      if (view.phase === 'playing' && view.current === view.you && !view.spectating) setTimeout(() => sfx.turn(), 400);
       return;
     }
 
@@ -63,8 +63,8 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
       return;
     }
 
-    const myTurnNow = view.phase === 'playing' && view.current === view.you;
-    const myTurnBefore = p.phase === 'playing' && p.current === p.you;
+    const myTurnNow = view.phase === 'playing' && view.current === view.you && !view.spectating;
+    const myTurnBefore = p.phase === 'playing' && p.current === p.you && !p.spectating;
     if (myTurnNow && !myTurnBefore) {
       setTimeout(() => sfx.turn(), played ? 250 : 0);
       buzz([25, 60, 25]);
@@ -72,7 +72,7 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
   }, [view]);
 
   // Ticks for the last five seconds of your turn.
-  const myTurn = view.phase === 'playing' && view.current === view.you;
+  const myTurn = view.phase === 'playing' && view.current === view.you && !view.spectating;
   const turnKey = `${view.round}:${view.line.length}:${view.current}`;
   useEffect(() => {
     if (!myTurn || !timerSeconds || turnRemainingMs === null) return;

@@ -49,10 +49,7 @@ export function startServer(opts: ServerOptions = {}) {
   });
 
   function broadcast(room: Room) {
-    for (const seat of room.seats) {
-      if (seat.kind !== 'human' || !seat.playerId) continue;
-      socketOfPlayer.get(seat.playerId)?.emit('room:state', room.viewFor(seat.playerId));
-    }
+    for (const m of room.members()) socketOfPlayer.get(m.playerId)?.emit('room:state', room.viewFor(m.playerId));
   }
 
   function newCode(): string {
@@ -70,7 +67,7 @@ export function startServer(opts: ServerOptions = {}) {
     const room = rooms.get(code);
     if (!room) return;
     room.leave(playerId);
-    if (room.humans().length === 0) closeRoom(room);
+    if (room.members().length === 0) closeRoom(room);
   }
 
   function closeRoom(room: Room) {
@@ -111,7 +108,7 @@ export function startServer(opts: ServerOptions = {}) {
     // Back after a refresh or a dropped connection: straight back into your seat.
     const code = roomOfPlayer.get(playerId);
     const existing = code ? rooms.get(code) : undefined;
-    if (existing && existing.seatOf(playerId) !== null) existing.setConnected(playerId, true);
+    if (existing && existing.slotOf(playerId) !== null) existing.setConnected(playerId, true);
 
     socket.on('room:create', (p, ack) =>
       handle(ack, () => {
@@ -143,6 +140,7 @@ export function startServer(opts: ServerOptions = {}) {
     });
 
     socket.on('room:seat', (p, ack) => handle(ack, () => (room().moveSeat(playerId, Number(p.seat)), {})));
+    socket.on('room:watch', (ack) => handle(ack, () => (room().watch(playerId), {})));
     socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
     socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
     socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));
@@ -158,12 +156,10 @@ export function startServer(opts: ServerOptions = {}) {
         if (now - lastReactAt < REACT_GAP_MS) return {};
         lastReactAt = now;
         const r = room();
-        const seat = r.seatOf(playerId);
-        if (seat === null) throw new RoomError('You are not seated');
-        const msg = { seat, text, id: now * 10 + seat };
-        for (const s of r.seats) {
-          if (s.kind === 'human' && s.playerId) socketOfPlayer.get(s.playerId)?.emit('room:reaction', msg);
-        }
+        const slot = r.slotOf(playerId);
+        if (slot === null) throw new RoomError('You are not in this room');
+        const msg = { seat: slot, text, id: now * 10 + slot };
+        for (const m of r.members()) socketOfPlayer.get(m.playerId)?.emit('room:reaction', msg);
         return {};
       }),
     );
@@ -176,8 +172,8 @@ export function startServer(opts: ServerOptions = {}) {
       handle(undefined, () => {
         if (!validSignal(p?.data)) throw new RoomError('Bad voice message');
         const r = room();
-        const from = r.seatOf(playerId);
-        const mine = from === null ? null : r.seats[from]!.voice;
+        const from = r.slotOf(playerId);
+        const mine = r.voiceOf(playerId);
         if (from === null || !mine) throw new RoomError('Turn on voice first');
         const to = r.voicePeer(Number(p.to), Number(p.session));
         if (to) socketOfPlayer.get(to)?.emit('voice:signal', { from, session: mine.session, data: p.data });
@@ -198,7 +194,7 @@ export function startServer(opts: ServerOptions = {}) {
   const sweeper = setInterval(() => {
     const now = Date.now();
     for (const r of rooms.values()) {
-      const anyoneHere = r.seats.some((s) => s.kind === 'human' && s.connected);
+      const anyoneHere = r.members().some((m) => m.connected);
       if (!anyoneHere && now - r.lastActivity > ROOM_IDLE_MS) closeRoom(r);
     }
   }, 60_000);

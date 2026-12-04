@@ -23,6 +23,7 @@ export const REACTIONS = [
 ] as const;
 
 export interface Reaction {
+  /** Seat, or a watcher's slot. */
   seat: number;
   text: string;
   /** Unique per reaction, so the same one twice still shows twice. */
@@ -61,6 +62,21 @@ export type VoiceSignal =
 /** Longest signal the server passes on (a description is a few KB). */
 export const VOICE_SIGNAL_MAX = 16_000;
 
+/** Watchers get slots after the seats (4–7 in every mode), used for voice and reactions. */
+export const WATCHER_SLOT_BASE = 4;
+export const MAX_WATCHERS = 4;
+
+/** Someone watching the game instead of playing. */
+export interface WatcherView {
+  /** Their slot: WATCHER_SLOT_BASE and up. */
+  slot: number;
+  name: string;
+  connected: boolean;
+  isHost: boolean;
+  isYou: boolean;
+  voice: SeatVoice | null;
+}
+
 export interface LogLine {
   id: number;
   text: string;
@@ -76,9 +92,12 @@ export interface RoomView {
   phase: 'lobby' | 'game';
   /** Your seat, or null if you're not seated. */
   you: number | null;
+  /** You're watching instead of playing. */
+  watching: boolean;
+  watchers: WatcherView[];
   isHost: boolean;
   seats: SeatView[];
-  /** Your view of the game, while one is running. */
+  /** Your view of the game, while one is running (a watcher's view if you're watching). */
   game: PlayerView | null;
   /** Milliseconds left on the current turn's clock, if there is one. */
   turnRemainingMs: number | null;
@@ -91,9 +110,13 @@ export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface ClientToServer {
   'room:create': (p: { name: string; mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack<{ code: string }>) => void) => void;
-  'room:join': (p: { code: string; name: string }, ack: (r: Ack<{ seat: number }>) => void) => void;
+  /** Join a room: an open seat if there is one, otherwise you watch. `seat` is null when watching. */
+  'room:join': (p: { code: string; name: string }, ack: (r: Ack<{ seat: number | null }>) => void) => void;
   'room:leave': () => void;
+  /** Move to an open seat, or sit down from watching (mid-game: take over a bot). */
   'room:seat': (p: { seat: number }, ack: (r: Ack) => void) => void;
+  /** Leave your seat and watch instead. */
+  'room:watch': (ack: (r: Ack) => void) => void;
   'room:settings': (p: { mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack) => void) => void;
   'room:start': (ack: (r: Ack) => void) => void;
   'room:lobby': (ack: (r: Ack) => void) => void;
@@ -103,7 +126,7 @@ export interface ClientToServer {
   'game:react': (p: { text: string }) => void;
   /** Join or leave voice chat, or mute yourself. */
   'voice:set': (p: { on: boolean; muted: boolean }) => void;
-  /** For the player in seat `to`, in their voice session `session`. */
+  /** For the player in seat (or watcher slot) `to`, in their voice session `session`. */
   'voice:signal': (p: { to: number; session: number; data: VoiceSignal }) => void;
 }
 

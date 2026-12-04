@@ -60,10 +60,39 @@ describe('seats', () => {
     expect(room.humans()).toHaveLength(2);
   });
 
-  it('a full room refuses more players', () => {
+  it('a full table lets newcomers watch, up to four; after that the room is full', () => {
     const { room } = makeRoom('draw2');
     room.join('friend-id-1', 'Sam');
+    for (let i = 0; i < 4; i++) expect(room.join(`watcher-id-${i}`, `W${i}`)).toBeNull();
+    expect(room.watchers.map((w) => w.slot)).toEqual([4, 5, 6, 7]);
+    expect(room.viewFor('watcher-id-0')).toMatchObject({ you: null, watching: true });
     expect(() => room.join('friend-id-2', 'Ali')).toThrow(/full/);
+    // Rejoining as the same watcher doesn't take another place.
+    expect(room.join('watcher-id-0', 'W0')).toBeNull();
+    expect(room.watchers).toHaveLength(4);
+  });
+
+  it('in the room, players can get up to watch and watchers can sit down', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.watch('friend-id-1');
+    expect(room.seats[1]!.kind).toBe('empty');
+    expect(room.watcherOf('friend-id-1')?.slot).toBe(4);
+    expect(() => room.moveSeat('friend-id-1', 0)).toThrow(/taken/);
+    room.moveSeat('friend-id-1', 3);
+    expect(room.seatOf('friend-id-1')).toBe(3);
+    expect(room.watchers).toHaveLength(0);
+  });
+
+  it('the host can watch and still runs the room; nobody seated means no start', () => {
+    const { room } = makeRoom();
+    room.watch('host-id-1');
+    expect(room.viewFor('host-id-1').isHost).toBe(true);
+    expect(() => room.start('host-id-1')).toThrow(/sit at the table/);
+    // The host leaves: a watcher becomes host if nobody is seated.
+    room.join('watcher-id-1', 'W');
+    room.leave('host-id-1');
+    expect(room.hostId).toBe('watcher-id-1');
   });
 
   it('players can move to an empty seat to pick their partner', () => {
@@ -183,8 +212,30 @@ describe('playing', () => {
     room.start('host-id-1');
     room.leave('friend-id-1');
     expect(room.seats[1]!.kind).toBe('bot');
-    expect(room.join('friend-id-9', 'Late')).toBe(1);
+    // Arriving mid-game you watch first, and can take over a bot when you like.
+    expect(room.join('friend-id-9', 'Late')).toBeNull();
+    expect(() => room.moveSeat('friend-id-9', 0)).toThrow(/taken/);
+    room.moveSeat('friend-id-9', 1);
     expect(room.seats[1]!.name).toBe('Late');
+    expect(room.seatOf('friend-id-9')).toBe(1);
+  });
+
+  it('a watcher sees the table but no hands until the round ends', () => {
+    const { room } = makeRoom();
+    room.start('host-id-1');
+    room.join('watcher-id-1', 'W');
+    const v = room.viewFor('watcher-id-1');
+    expect(v.game).toMatchObject({ spectating: true, hand: [], legalMoves: [], canDraw: false, canPass: false });
+    expect(JSON.stringify(v)).not.toContain(JSON.stringify(room.game!.hands[1]));
+  });
+
+  it('getting up mid-game: a bot plays your tiles and you watch', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.watch('friend-id-1');
+    expect(room.seats[1]!.kind).toBe('bot');
+    expect(room.viewFor('friend-id-1').game!.spectating).toBe(true);
   });
 
   it('if you leave on your turn, the bot replacing you plays right away', () => {
@@ -207,11 +258,10 @@ describe('playing', () => {
     for (let i = 0; i < 20 && room.game!.current === 0; i++) humanMove(room, 'host-id-1');
     const seat = room.game!.current;
     expect(room.seats[seat]!.kind).toBe('bot');
-    // A friend joins: they land in the first bot seat. Make sure it's the one whose turn it is.
-    room.seats.forEach((s, i) => {
-      if (s.kind === 'bot' && i !== seat) s.kind = 'human';
-    });
-    expect(room.join('friend-id-1', 'Sam')).toBe(seat);
+    // A friend joins (watching), then takes over the bot whose turn it is.
+    expect(room.join('friend-id-1', 'Sam')).toBeNull();
+    room.moveSeat('friend-id-1', seat);
+    expect(room.seatOf('friend-id-1')).toBe(seat);
     const line = room.game!.line.length;
     vi.advanceTimersByTime(10_000);
     expect(room.game!.current).toBe(seat);

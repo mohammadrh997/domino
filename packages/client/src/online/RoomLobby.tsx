@@ -66,7 +66,8 @@ export function RoomLobby({
   const spots = n === 2 ? (['bottom', 'top'] as const) : (['bottom', 'right', 'top', 'left'] as const);
 
   const tableSeat = (s: SeatView, spot: string) => {
-    const partner = teams && s.seat !== me && s.seat % 2 === me % 2;
+    // Watchers have no partner: the table is just drawn from seat 0's side for them.
+    const partner = teams && view.you !== null && s.seat !== me && s.seat % 2 === me % 2;
     return (
       <div
         key={s.seat}
@@ -136,6 +137,33 @@ export function RoomLobby({
           </div>
           {spots.map((spot, k) => tableSeat(view.seats[(me + k) % n]!, spot))}
         </div>
+
+        <div className="watch-row">
+          {view.watchers.length > 0 && (
+            <div className="watchers" aria-label="Watching">
+              <span className="watchers-label">
+                <EyeIcon /> Watching
+              </span>
+              {view.watchers.map((w) => (
+                <span key={w.slot} className={`watcher ${w.isYou ? 'mine' : ''}`}>
+                  <i className={`dot ${w.connected ? 'dot-on' : ''}`} title={w.connected ? 'Here' : 'Offline'} />
+                  {w.name}
+                  {w.isYou && <span className="tag">you</span>}
+                  {w.isHost && <span className="tag tag-dim">host</span>}
+                  {v.seats[w.slot] && <SeatMic voice={v.seats[w.slot]!} name={w.name} onToggle={() => v.toggleSilence(w.slot)} />}
+                </span>
+              ))}
+            </div>
+          )}
+          {view.you !== null ? (
+            <button className="link-btn watch-btn" onClick={() => run(room.watch())}>
+              <EyeIcon /> Watch instead
+            </button>
+          ) : (
+            <p className="hint watch-hint">You're watching. Tap “Sit here” on an open seat to play.</p>
+          )}
+        </div>
+
         <VoiceButtons v={v} labelled className="voice-btns-lobby" />
 
         <p className="hint">
@@ -207,6 +235,15 @@ export function RoomLobby({
 }
 
 const levelName = (l: string) => l[0]!.toUpperCase() + l.slice(1);
+
+function EyeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="inline-icon">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
 
 function ShareIcon() {
   return (

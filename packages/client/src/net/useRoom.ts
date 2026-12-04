@@ -47,7 +47,7 @@ export function useRoom() {
       // Back online while in a room: make sure the server still has us.
       const v = viewRef.current;
       if (!v) return;
-      const name = v.seats.find((x) => x.isYou)?.name ?? '';
+      const name = v.seats.find((x) => x.isYou)?.name ?? v.watchers.find((w) => w.isYou)?.name ?? '';
       s.timeout(8000)
         .emitWithAck('room:join', { code: v.code, name })
         .then((r) => {
@@ -96,6 +96,7 @@ export function useRoom() {
       setView(null);
     },
     seat: (seat: number) => call((s) => s.emitWithAck('room:seat', { seat })),
+    watch: () => call((s) => s.emitWithAck('room:watch')),
     settings: (mode: Mode, timer: number, bots: BotLevel) => call((s) => s.emitWithAck('room:settings', { mode, timer, bots })),
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),

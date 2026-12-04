@@ -18,11 +18,13 @@ interface CardProps {
 export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardProps) {
   const r = view.roundResult!;
   const gameOver = view.phase === 'gameOver';
-  const weWon = r.winningTeam !== null && r.winningTeam === view.yourTeam;
-  const youWonGame = gameOver && view.winningTeam === view.yourTeam;
+  const watching = view.spectating;
+  const weWon = !watching && r.winningTeam !== null && r.winningTeam === view.yourTeam;
+  const youWonGame = !watching && gameOver && view.winningTeam === view.yourTeam;
 
   let verdict: string;
   if (r.winningTeam === null) verdict = 'Tie: nobody scores';
+  else if (watching) verdict = teams ? `${sideLabel(r.winningTeam)} win` : `${names[r.winner!]} wins`;
   else if (weWon) verdict = teams ? 'Your team wins!' : 'You win!';
   else verdict = teams ? 'Them win' : `${names[r.winner!]} wins`;
 
@@ -31,13 +33,13 @@ export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardPro
   else if (r.winner === null) why = 'Blocked: lowest hands tied';
   else why = `Blocked: ${names[r.winner]} had the lowest hand (${r.pips[r.winner]})`;
 
-  const tone = r.winningTeam === null ? 'tie' : weWon ? 'win' : 'lose';
+  const tone = r.winningTeam === null || watching ? 'tie' : weWon ? 'win' : 'lose';
 
   return (
     <section className={`round-card round-card-${tone} ${compact ? 'round-card-compact' : ''}`} aria-live="polite">
       {youWonGame && <Confetti />}
       {gameOver ? (
-        <h2 className={`game-verdict ${youWonGame ? 'win' : 'lose'}`}>
+        <h2 className={`game-verdict ${youWonGame || watching ? 'win' : 'lose'}`}>
           {youWonGame
             ? teams
               ? 'Your team wins the game! 🎉'

@@ -76,6 +76,20 @@ function isLoud(m: Meter, now: number): boolean {
   return now - m.lastLoud < SPEAK_HOLD_MS;
 }
 
+/** Everyone who can be in voice: players by seat, watchers by their slot. */
+export function voiceMembers(view: RoomView): { slot: number; isYou: boolean; voice: RoomView['seats'][number]['voice'] }[] {
+  return [
+    ...view.seats.map((s) => ({ slot: s.seat, isYou: s.isYou, voice: s.voice })),
+    ...view.watchers.map((w) => ({ slot: w.slot, isYou: w.isYou, voice: w.voice })),
+  ];
+}
+
+/** Your seat, or your watcher slot. */
+export function mySlot(view: RoomView | null): number | null {
+  if (!view) return null;
+  return view.you ?? view.watchers.find((w) => w.isYou)?.slot ?? null;
+}
+
 const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
@@ -102,10 +116,11 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const viewRef = useRef(view);
   viewRef.current = view;
 
-  const me = view?.you ?? null;
-  const mySession = me !== null ? (view?.seats[me]?.voice?.session ?? null) : null;
+  const members = view ? voiceMembers(view) : [];
+  const me = mySlot(view);
+  const mySession = members.find((m) => m.isYou)?.voice?.session ?? null;
   /** Who's in voice, and in which session: the connections follow this. */
-  const voiceKey = view?.seats.map((s) => (s.voice ? `${s.seat}:${s.voice.session}` : '-')).join(',') ?? '';
+  const voiceKey = members.map((m) => (m.voice ? `${m.slot}:${m.voice.session}` : '-')).join(',');
 
   const setLink = useCallback((seat: number, on: boolean) => {
     setLinked((prev) => {
@@ -187,7 +202,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     const s = getSocket();
     const onSignal = async ({ from, session, data }: { from: number; session: number; data: VoiceSignal }) => {
       const v = viewRef.current;
-      const mine = v?.you != null ? v.seats[v.you]?.voice?.session : undefined;
+      const mine = v ? voiceMembers(v).find((m) => m.isYou)?.voice?.session : undefined;
       if (!local.current || mine == null) return;
       const key = peerKey(from, session, mine);
       let p = peers.current.get(key);
@@ -224,8 +239,8 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     const v = viewRef.current;
     const want = new Map<string, { seat: number; session: number }>();
     if (joined && local.current && v && me !== null && mySession !== null) {
-      for (const s of v.seats) {
-        if (s.seat !== me && s.voice) want.set(peerKey(s.seat, s.voice.session, mySession), { seat: s.seat, session: s.voice.session });
+      for (const m of voiceMembers(v)) {
+        if (m.slot !== me && m.voice) want.set(peerKey(m.slot, m.voice.session, mySession), { seat: m.slot, session: m.voice.session });
       }
     }
     for (const [key, p] of peers.current) if (!want.has(key)) closePeer(p);
@@ -248,7 +263,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
 
   // Back from a dropped connection: the server took us out of voice, so step back in.
   useEffect(() => {
-    if (joined && status === 'online' && view && me !== null && !view.seats[me]?.voice) {
+    if (joined && status === 'online' && view && me !== null && !voiceMembers(view).find((m) => m.isYou)?.voice) {
       getSocket().emit('voice:set', { on: true, muted: mutedRef.current });
     }
   }, [joined, status, view, me]);
@@ -260,7 +275,8 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
       const now = performance.now();
       const next = new Set<number>();
       const v = viewRef.current;
-      if (localMeter.current && !mutedRef.current && v?.you != null && isLoud(localMeter.current, now)) next.add(v.you);
+      const slot = mySlot(v);
+      if (localMeter.current && !mutedRef.current && slot !== null && isLoud(localMeter.current, now)) next.add(slot);
       for (const p of peers.current.values()) if (p.meter && isLoud(p.meter, now)) next.add(p.seat);
       setSpeaking((prev) => (sameSet(prev, next) ? prev : next));
     }, METER_EVERY_MS);

@@ -120,7 +120,9 @@ export function Game({ c }: { c: GameController }) {
   const players = view.handCounts.length;
   const teams = view.mode === 'block4';
   const [selected, setSelected] = useState<string | null>(null);
-  const myTurn = view.phase === 'playing' && view.current === me;
+  // Watching: the table is seen from seat 0's side, and nothing is yours to play.
+  const watching = view.spectating;
+  const myTurn = !watching && view.phase === 'playing' && view.current === me;
   const turnKey = `${view.round}:${view.line.length}:${view.current}:${view.phase}`;
 
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -258,9 +260,14 @@ export function Game({ c }: { c: GameController }) {
     setSelected(null);
   }, [turnKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sideNames = teams ? ['Us', 'Them'] : [names[0]!, names[1]!];
+  const sideNames = teams
+    ? watching
+      ? [`${names[0]} & ${names[2]}`, `${names[1]} & ${names[3]}`]
+      : ['Us', 'Them']
+    : [names[0]!, names[1]!];
   // In 4p "Us" is always your team.
-  const sideLabel = (side: number) => (teams ? (side === view.yourTeam ? 'Us' : 'Them') : sideNames[side]!);
+  const sideLabel = (side: number) =>
+    teams && !watching ? (side === view.yourTeam ? 'Us' : 'Them') : sideNames[side]!;
 
   // Your hand starts sorted; drag a tile within it to put it where you like. New tiles go on the end.
   const [order, setOrder] = useState<string[]>([]);
@@ -541,6 +548,24 @@ export function Game({ c }: { c: GameController }) {
         ))}
 
         <div className={`board-wrap ${drag ? 'board-dragging' : ''}`}>
+          {c.watchers && c.watchers.length > 0 && (
+            <div className="watch-strip" aria-label="Watching">
+              <EyeIcon />
+              {c.watchers.map((w) => (
+                <span key={w.slot} className={`watcher ${w.isYou ? 'mine' : ''}`}>
+                  {bubbles[w.slot] && (
+                    <span key={bubbles[w.slot]!.id} className="react-bubble react-bubble-watch" dir="auto">
+                      {bubbles[w.slot]!.text}
+                    </span>
+                  )}
+                  {w.isYou ? 'You' : w.name}
+                  {c.voice?.seats[w.slot] && (
+                    <SeatMic voice={c.voice.seats[w.slot]!} name={w.name} onToggle={() => c.voice!.toggleSilence(w.slot)} />
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
           {(['bottom', 'right', 'top', 'left'] as const).map((edge) => (
             <div
               key={edge}
@@ -616,10 +641,28 @@ export function Game({ c }: { c: GameController }) {
           </div>
         )}
         {roundOver && counted && <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />}
+        {watching && (
+          <div className="watch-bar">
+            <span>
+              <EyeIcon /> You're watching
+            </span>
+            {c.onTakeSeat &&
+              !roundOver &&
+              c.bots.map(
+                (isBot, seat) =>
+                  isBot && (
+                    <button key={seat} className="btn btn-small" onClick={() => c.onTakeSeat!(seat)}>
+                      Play for {names[seat]}
+                    </button>
+                  ),
+              )}
+          </div>
+        )}
         <div className="me-bar">
           <span className="me-name">
             {roundOver && view.roundResult!.winner === me && <span className="winner-star">★</span>}
             {names[me]}
+            {watching && c.bots[me] && <span className="tag tag-dim">bot</span>}
             {myTurn && <span className="turn-dot" />}
           </span>
           <span className="status">{status}</span>
@@ -641,7 +684,16 @@ export function Game({ c }: { c: GameController }) {
             <TimerBar key={turnKey} totalMs={c.timerSeconds * 1000} remainingMs={c.turnRemainingMs} />
           )}
         </div>
-        <div className={`hand ${settling ? 'hand-settling' : ''}`}>
+        <div className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
+          {watching &&
+            !roundOver &&
+            Array.from({ length: view.handCounts[me] ?? 0 }, (_, i) => (
+              <span key={i} className="hand-tile hand-back" aria-hidden>
+                <svg viewBox="-0.52 -1.02 1.04 2.04">
+                  <TileBack />
+                </svg>
+              </span>
+            ))}
           {hand.map((t, i) => {
             const key = tileKey(t);
             const playable = myTurn && movesFor(t).length > 0;
@@ -664,7 +716,7 @@ export function Game({ c }: { c: GameController }) {
                 style={{ '--i': i, '--shift': `${shift}px` } as CSSProperties}
                 // Mouse and touch go through the pointer handlers; keyboard "clicks" (detail 0) still work.
                 onClick={(e) => e.detail === 0 && onTapTile(t)}
-                onPointerDown={(e) => onPointerDown(e, t)}
+                onPointerDown={(e) => !watching && onPointerDown(e, t)}
                 onContextMenu={(e) => e.preventDefault()}
                 aria-disabled={!playable}
                 aria-label={`Tile ${t[0]} ${t[1]}`}
@@ -884,6 +936,15 @@ function CountUp({ to }: { to: number }) {
     return () => cancelAnimationFrame(raf);
   }, [to]);
   return <span className="count-up">{n}</span>;
+}
+
+function EyeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="inline-icon">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
 }
 
 function SheetIcon() {

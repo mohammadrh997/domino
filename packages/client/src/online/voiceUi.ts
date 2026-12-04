@@ -1,25 +1,27 @@
-import type { RoomView } from '@domino/engine';
+import { MAX_WATCHERS, WATCHER_SLOT_BASE, type RoomView } from '@domino/engine';
 import type { VoiceUi } from '../game/controller';
-import type { VoiceApi } from '../net/useVoice';
+import { mySlot, voiceMembers, type VoiceApi } from '../net/useVoice';
 
 /** The voice controls as the screens show them. */
 export function voiceUi(api: VoiceApi, view: RoomView): VoiceUi {
+  const me = mySlot(view);
+  const seats: VoiceUi['seats'] = Array.from({ length: WATCHER_SLOT_BASE + MAX_WATCHERS }, () => null);
+  for (const m of voiceMembers(view)) {
+    if (!m.voice || m.isYou) continue;
+    seats[m.slot] = {
+      muted: m.voice.muted,
+      speaking: api.speaking.has(m.slot),
+      silenced: api.silenced.has(m.slot),
+      linked: api.linked.has(m.slot),
+    };
+  }
   return {
     supported: api.supported,
     joined: api.joined,
     joining: api.joining,
     muted: api.muted,
-    speaking: view.you !== null && api.speaking.has(view.you),
-    seats: view.seats.map((s) =>
-      s.voice && !s.isYou
-        ? {
-            muted: s.voice.muted,
-            speaking: api.speaking.has(s.seat),
-            silenced: api.silenced.has(s.seat),
-            linked: api.linked.has(s.seat),
-          }
-        : null,
-    ),
+    speaking: me !== null && api.speaking.has(me),
+    seats,
     join: () => void api.join(),
     leave: api.leave,
     toggleMute: api.toggleMute,
