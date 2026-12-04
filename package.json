@@ -5,7 +5,14 @@
     "packages/*"
   ],
   "scripts": {
+    "dev:server": "npm run dev -w @domino/server",
+    "dev:client": "npm run dev -w @domino/client",
+    "build": "npm run build -w @domino/client",
+    "start": "npm run start -w @domino/server",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }

@@ -20,7 +20,7 @@ Standard double-six set: 28 tiles, pips 0–6.
   - 4 players: the player holding **6/6** starts and plays it.
   - 2 players: a **random** player starts, with any tile.
 - **Later rounds:** the **winner of the previous round** starts, with any tile.
-- Play moves clockwise.
+- Play passes to the **right**: after you, the player on your right plays.
 
 ## Playing
 

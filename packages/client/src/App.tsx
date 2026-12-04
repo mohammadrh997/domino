@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { normalizeCode } from '@domino/engine';
 import { Lobby } from './Lobby';
-import { Game } from './game/Game';
+import { LocalGame } from './game/LocalGame';
 import type { Settings } from './game/useLocalGame';
+import { useRoom } from './net/useRoom';
+import { OnlineGame } from './online/OnlineGame';
+import { RoomLobby } from './online/RoomLobby';
 
 const STORAGE_KEY = 'domino.settings';
 
@@ -15,23 +19,129 @@ function loadSettings(): Settings {
   return { name: '', mode: 'block4', timer: 30 };
 }
 
+function codeFromUrl(): string | null {
+  const c = new URLSearchParams(window.location.search).get('room');
+  return c ? normalizeCode(c) || null : null;
+}
+
+function setUrlCode(code: string | null) {
+  const u = new URL(window.location.href);
+  if (code) u.searchParams.set('room', code);
+  else u.searchParams.delete('room');
+  window.history.replaceState(null, '', u);
+}
+
 export function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [playing, setPlaying] = useState(false);
-  const [gameId, setGameId] = useState(0);
+  const [practice, setPractice] = useState<number | null>(null);
+  const [inviteCode, setInviteCode] = useState<string | null>(codeFromUrl);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const room = useRoom();
+  const rejoined = useRef(false);
 
-  if (!playing) {
+  const save = useCallback((s: Settings) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    setSettings(s);
+  }, []);
+
+  const showError = useCallback((e: string) => {
+    setError(e);
+    setTimeout(() => setError((cur) => (cur === e ? null : cur)), 4000);
+  }, []);
+
+  const join = useCallback(
+    async (code: string, s: Settings) => {
+      save(s);
+      setBusy(true);
+      const r = await room.join(code, s.name);
+      setBusy(false);
+      if (r.ok) {
+        setUrlCode(code);
+        setInviteCode(null);
+      } else showError(r.error);
+    },
+    [room, save, showError],
+  );
+
+  // Opened an invite link and we already know your name: go straight in.
+  // (After a refresh the server also puts you back on its own.)
+  useEffect(() => {
+    if (rejoined.current || room.status !== 'online' || !inviteCode || !settings.name) return;
+    rejoined.current = true;
+    void join(inviteCode, settings);
+  }, [room.status, inviteCode, settings, join]);
+
+  // Bounced out of a room: say why, and drop the stale code from the address bar.
+  useEffect(() => {
+    if (!room.notice) return;
+    showError(room.notice);
+    setUrlCode(null);
+    room.clearNotice();
+  }, [room.notice, room, showError]);
+
+  // Keep the address bar pointing at the room you're in, so it can be shared or refreshed.
+  useEffect(() => {
+    if (room.view) setUrlCode(room.view.code);
+  }, [room.view?.code]);
+
+  const toast = error && (
+    <div className="toast" role="alert" onClick={() => setError(null)}>
+      {error}
+    </div>
+  );
+  const connection = room.view && room.status !== 'online' && (
+    <div className="toast toast-warn">Reconnecting…</div>
+  );
+
+  if (practice !== null) {
+    return <LocalGame key={practice} settings={settings} onQuit={() => setPractice(null)} />;
+  }
+
+  if (room.view) {
+    const leave = () => {
+      setUrlCode(null);
+      room.leave();
+    };
+    const api = { ...room, leave };
     return (
-      <Lobby
-        initial={settings}
-        onStart={(s) => {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-          setSettings(s);
-          setGameId((n) => n + 1);
-          setPlaying(true);
-        }}
-      />
+      <>
+        {room.view.phase === 'game' && room.view.game ? (
+          <OnlineGame room={api} view={room.view} onError={showError} />
+        ) : (
+          <RoomLobby room={api} view={room.view} onError={showError} />
+        )}
+        {connection}
+        {toast}
+      </>
     );
   }
-  return <Game key={gameId} settings={settings} onQuit={() => setPlaying(false)} />;
+
+  return (
+    <>
+      <Lobby
+        initial={settings}
+        inviteCode={inviteCode}
+        busy={busy}
+        status={room.status}
+        onPractice={(s) => {
+          save(s);
+          setPractice(Date.now());
+        }}
+        onCreate={async (s) => {
+          save(s);
+          setBusy(true);
+          const r = await room.create(s.name, s.mode, s.timer);
+          setBusy(false);
+          if (!r.ok) showError(r.error);
+        }}
+        onJoin={join}
+        onDismissInvite={() => {
+          setInviteCode(null);
+          setUrlCode(null);
+        }}
+      />
+      {toast}
+    </>
+  );
 }

@@ -49,4 +49,25 @@ domino/
 ## Status
 
 - [x] Milestone 1 — rules engine in `packages/engine` (`npm test` from the root)
-- [x] Milestone 2 — browser game vs bots in `packages/client` (`npm run dev -w @domino/client`, then open http://localhost:5173)
+- [x] Milestone 2 — browser game vs bots in `packages/client`
+- [x] Milestone 3 — online rooms in `packages/server` (Socket.IO): create/join by link or code, pick seats/partners, bots fill empty seats, turn clock on the server, refresh/reconnect back into your seat, leaving hands your tiles to a bot, "Next round" waits for everyone
+
+- [x] Milestone 4 (first pass) — play passes to the right on screen; sounds (synthesised, mute button), drag tiles onto the board, 3D tiles, slide-in animation, last-tile highlight, turn glow, score pop, confetti, phone vibration
+
+## Running it
+
+Development (two terminals):
+
+```
+npm run dev:server   # game server on :3001
+npm run dev:client   # web page on :5173 (forwards the socket to :3001)
+```
+
+Production (one process serves the page and the game):
+
+```
+npm run build
+npm start            # PORT defaults to 3001
+```
+
+Rooms live in memory: restarting the server ends any games in progress.

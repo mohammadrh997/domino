@@ -782,3 +782,482 @@ button {
     grid-template-columns: 5.5rem 1fr auto;
   }
 }
+
+/* ---------- Online: shared bits ---------- */
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+}
+.btn-small {
+  padding: 0.3rem 0.8rem;
+  font-size: 0.85rem;
+}
+.tag-dim {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-dim);
+}
+.seat-offline {
+  opacity: 0.55;
+}
+.room-chip {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 0.1rem 0.4rem;
+  margin-right: 0.5rem;
+  color: var(--ink);
+}
+.waiting {
+  text-align: center;
+  color: var(--ink-dim);
+  margin: 0.2rem 0;
+  line-height: 1.5;
+}
+.panel-actions-secondary {
+  margin-top: 0.6rem;
+}
+.hint {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  margin: 0.4rem 0 1rem;
+  text-align: center;
+}
+.inline-code {
+  letter-spacing: 0.12em;
+  color: var(--gold);
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: #3b1218;
+  border: 1px solid rgba(255, 107, 107, 0.5);
+  color: #ffd9d9;
+  padding: 0.6rem 1rem;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  z-index: 10;
+  max-width: calc(100% - 2rem);
+  animation: fade 0.2s ease-out;
+}
+.toast-warn {
+  top: max(0.6rem, env(safe-area-inset-top));
+  bottom: auto;
+  background: #3b2e0e;
+  border-color: rgba(244, 201, 93, 0.5);
+  color: #ffeec2;
+}
+
+/* ---------- Home: join a friend ---------- */
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 1.3rem 0 0.9rem;
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+}
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--panel-edge);
+}
+.join-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.code-input,
+.invite input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  padding: 0.65rem 0.9rem;
+  outline: none;
+}
+.code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  font-weight: 700;
+  text-align: center;
+  font-size: 1.1rem;
+}
+.code-input:focus,
+.invite input:focus {
+  border-color: var(--gold);
+}
+
+/* ---------- Room lobby ---------- */
+
+.room-card {
+  width: min(520px, 100%);
+}
+.room-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.room-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
+.room-code {
+  text-align: center;
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  margin: 0.2rem 0 0.8rem;
+  padding-left: 0.25em;
+  color: var(--gold);
+}
+.invite {
+  display: flex;
+  gap: 0.5rem;
+}
+.invite input {
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.7rem;
+}
+.team h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+.team ul,
+.seat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.seat-list {
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 0.8rem;
+}
+.seat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-edge);
+  min-height: 4.6rem;
+}
+.seat-card.mine {
+  border-color: var(--gold);
+  background: rgba(244, 201, 93, 0.1);
+}
+.seat-card.open {
+  border-style: dashed;
+  background: transparent;
+}
+.seat-card-name {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.seat-card.open .seat-card-name {
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+.seat-card small {
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+}
+.seat-card small.online::before {
+  content: '● ';
+  color: #6fdc8c;
+}
+.seat-card small.offline::before {
+  content: '● ';
+  color: var(--danger);
+}
+.seat-card .btn-small {
+  margin-top: 0.3rem;
+}
+
+/* =====================================================================
+   Polish
+   ===================================================================== */
+
+/* Felt: a faint woven texture over the green. */
+body {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 50% 40%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+}
+
+/* Tiles: ivory face, soft bevel, recessed pips. */
+.tile-body {
+  fill: url(#tile-face);
+  stroke: #c8bb98;
+  stroke-width: 0.025;
+}
+.tile-bevel {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 0.025;
+}
+.tile-divider {
+  stroke: #bfb291;
+  stroke-width: 0.03;
+}
+.tile-pin {
+  fill: #c9a24a;
+}
+.pip {
+  fill: url(#tile-pip);
+}
+.tile-back {
+  fill: url(#tile-back);
+}
+
+/* Board: a deeper shadow under the tiles. */
+.board-svg {
+  filter: drop-shadow(0 0.12rem 0.08rem rgba(0, 0, 0, 0.3)) drop-shadow(0 0.4rem 0.6rem rgba(0, 0, 0, 0.25));
+}
+
+/* A new tile slides in from the side of the player who played it. */
+.tile-new {
+  animation: slide-in 0.42s cubic-bezier(0.2, 0.75, 0.25, 1.1);
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.15) rotate(8deg);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.last-ring {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 0.06;
+  opacity: 0.85;
+  animation: last-glow 2.4s ease-out forwards;
+}
+@keyframes last-glow {
+  0% {
+    opacity: 1;
+    stroke-width: 0.1;
+  }
+  100% {
+    opacity: 0.55;
+    stroke-width: 0.05;
+  }
+}
+
+/* Where a tile can go. */
+.ghost-hit {
+  fill: transparent;
+}
+.ghost-hot {
+  opacity: 1 !important;
+  animation: none;
+}
+.ghost-hot .ghost-ring {
+  stroke-width: 0.1;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 0.15px var(--gold));
+}
+
+/* The hand. */
+.hand-tile {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.hand-tile.playable {
+  cursor: grab;
+}
+.hand-tile.playable:active {
+  cursor: grabbing;
+}
+.me-active .hand-tile.playable {
+  transform: translateY(-4px);
+}
+.me-active .hand-tile.playable:hover {
+  transform: translateY(-10px);
+}
+.hand-tile.lifted {
+  opacity: 0.2;
+  transform: translateY(0) !important;
+}
+
+/* The tile under your finger while dragging. */
+.drag-tile {
+  position: fixed;
+  z-index: 20;
+  width: 58px;
+  pointer-events: none;
+  transform: translate(-50%, -60%) rotate(-6deg) scale(1.12);
+  filter: drop-shadow(0 14px 14px rgba(0, 0, 0, 0.45));
+}
+.drag-tile svg {
+  width: 100%;
+  display: block;
+}
+
+/* Your turn: a warm glow along the bottom. */
+.me {
+  position: relative;
+}
+.me-active::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  animation: turn-glow 1.6s ease-in-out infinite alternate;
+}
+@keyframes turn-glow {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Whose turn, around the table. */
+.seat-active {
+  animation: seat-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes seat-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(244, 201, 93, 0);
+  }
+  to {
+    box-shadow: 0 0 18px 2px rgba(244, 201, 93, 0.28);
+  }
+}
+
+/* Scores pop when they change. */
+.score-pop {
+  display: inline-block;
+  animation: pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes pop {
+  from {
+    transform: scale(1.6);
+    color: var(--gold);
+  }
+}
+
+/* Top bar controls. */
+.round-label {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--ink-dim);
+  margin-left: 0.3rem;
+}
+.icon-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Last seconds on the clock. */
+.timer-track {
+  height: 5px;
+}
+
+/* Round summary. */
+.panel {
+  animation: panel-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+.panel-final h2.win {
+  font-size: 1.8rem;
+  text-shadow: 0 0 24px rgba(244, 201, 93, 0.45);
+}
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  top: -12px;
+  border-radius: 2px;
+  opacity: 0.95;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.3, 0.6, 0.6, 1);
+  animation-iteration-count: 2;
+}
+@keyframes confetti-fall {
+  to {
+    transform: translate3d(40px, 105vh, 0) rotate(720deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-new,
+  .seat-active,
+  .score-pop,
+  .ghost,
+  .confetti,
+  .me-active::before {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .round-text {
+    display: none;
+  }
+  .drag-tile {
+    width: 50px;
+  }
+}
+.me-active .hand-tile.selected {
+  transform: translateY(-14px);
+}

@@ -1,0 +1,105 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import type { Ack, Action, ClientToServer, Mode, RoomView, ServerToClient } from '@domino/engine';
+
+type Client = Socket<ServerToClient, ClientToServer>;
+
+const ID_KEY = 'domino.playerId';
+
+/** A random id this browser keeps, so a refresh puts you back in your seat. */
+function playerId(): string {
+  let id = localStorage.getItem(ID_KEY);
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(ID_KEY, id);
+  }
+  return id;
+}
+
+let socket: Client | null = null;
+function getSocket(): Client {
+  if (!socket) {
+    // Same origin by default (the Vite dev proxy, or the server hosting the built page).
+    const url = import.meta.env.VITE_SERVER_URL || undefined;
+    socket = io(url, { auth: { playerId: playerId() }, transports: ['websocket', 'polling'] });
+  }
+  return socket;
+}
+
+export type RoomStatus = 'connecting' | 'online' | 'offline';
+
+export function useRoom() {
+  const [view, setView] = useState<RoomView | null>(null);
+  const [status, setStatus] = useState<RoomStatus>('connecting');
+  /** Set when we get bounced out of a room (e.g. the server restarted). */
+  const [notice, setNotice] = useState<string | null>(null);
+  const viewRef = useRef<RoomView | null>(null);
+  viewRef.current = view;
+
+  useEffect(() => {
+    const s = getSocket();
+    const onState = (v: RoomView) => setView(v);
+    const onGone = () => setView(null);
+    const onConnect = () => {
+      setStatus('online');
+      // Back online while in a room: make sure the server still has us.
+      const v = viewRef.current;
+      if (!v) return;
+      const name = v.seats.find((x) => x.isYou)?.name ?? '';
+      s.timeout(8000)
+        .emitWithAck('room:join', { code: v.code, name })
+        .then((r) => {
+          if (!r.ok) {
+            setView(null);
+            setNotice(`${r.error}. The game ended (the server may have restarted).`);
+          }
+        })
+        .catch(() => {});
+    };
+    const onDisconnect = () => setStatus('offline');
+    s.on('room:state', onState);
+    s.on('room:gone', onGone);
+    s.on('connect', onConnect);
+    s.on('disconnect', onDisconnect);
+    s.io.on('reconnect_attempt', () => setStatus('connecting'));
+    if (s.connected) setStatus('online');
+    return () => {
+      s.off('room:state', onState);
+      s.off('room:gone', onGone);
+      s.off('connect', onConnect);
+      s.off('disconnect', onDisconnect);
+    };
+  }, []);
+
+  const call = useCallback(async <T extends object>(fn: (s: Client) => Promise<Ack<T>>): Promise<Ack<T>> => {
+    const s = getSocket();
+    try {
+      return await fn(s.timeout(8000));
+    } catch {
+      return { ok: false, error: 'Could not reach the game server. Check your connection.' };
+    }
+  }, []);
+
+  return {
+    view,
+    status,
+    notice,
+    clearNotice: () => setNotice(null),
+    create: (name: string, mode: Mode, timer: number) => call((s) => s.emitWithAck('room:create', { name, mode, timer })),
+    join: (code: string, name: string) => call((s) => s.emitWithAck('room:join', { code, name })),
+    leave: () => {
+      getSocket().emit('room:leave');
+      setView(null);
+    },
+    seat: (seat: number) => call((s) => s.emitWithAck('room:seat', { seat })),
+    settings: (mode: Mode, timer: number) => call((s) => s.emitWithAck('room:settings', { mode, timer })),
+    start: () => call((s) => s.emitWithAck('room:start')),
+    lobby: () => call((s) => s.emitWithAck('room:lobby')),
+    again: () => call((s) => s.emitWithAck('game:again')),
+    act: (action: Action) => call((s) => s.emitWithAck('game:action', { action })),
+    ready: () => getSocket().emit('game:ready'),
+  };
+}
+
+export type RoomApi = ReturnType<typeof useRoom>;

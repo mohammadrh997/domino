@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { legalMoves, canDraw } from '@domino/engine';
+import { Room, type RoomTiming } from '../src/room';
+
+const timing: RoomTiming = { botPlayMs: 100, botDrawMs: 50, disconnectGraceMs: 5_000 };
+
+function makeRoom(mode: 'block4' | 'draw2' = 'block4', timer = 0) {
+  const changes = vi.fn();
+  const room = new Room('ABCD', { playerId: 'host-id-1', name: 'Host' }, { mode, timer }, changes, timing);
+  return { room, changes };
+}
+
+/** Make whoever's turn it is (a human) do something legal. */
+function humanMove(room: Room, playerId: string) {
+  const g = room.game!;
+  const seat = room.seatOf(playerId)!;
+  const moves = legalMoves(g, seat);
+  if (moves.length) room.act(playerId, { type: 'play', player: seat, tile: moves[0]!.tile, end: moves[0]!.end });
+  else if (canDraw(g, seat)) room.act(playerId, { type: 'draw', player: seat });
+  else room.act(playerId, { type: 'pass', player: seat });
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('seats', () => {
+  it('host gets seat 0, friends fill the next free seats', () => {
+    const { room } = makeRoom();
+    expect(room.join('friend-id-1', 'Sam')).toBe(1);
+    expect(room.join('friend-id-2', 'Ali')).toBe(2);
+    expect(room.viewFor('friend-id-1').seats.map((s) => s.kind)).toEqual(['human', 'human', 'human', 'empty']);
+  });
+
+  it('joining again with the same id returns the same seat', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    expect(room.join('friend-id-1', 'Sam')).toBe(1);
+    expect(room.humans()).toHaveLength(2);
+  });
+
+  it('a full room refuses more players', () => {
+    const { room } = makeRoom('draw2');
+    room.join('friend-id-1', 'Sam');
+    expect(() => room.join('friend-id-2', 'Ali')).toThrow(/full/);
+  });
+
+  it('players can move to an empty seat to pick their partner', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam'); // seat 1 = other team
+    room.moveSeat('friend-id-1', 2); // seat 2 = host's partner
+    expect(room.seatOf('friend-id-1')).toBe(2);
+    expect(() => room.moveSeat('friend-id-1', 0)).toThrow(/taken/);
+  });
+
+  it('only the host changes settings; too many players for 2p is refused', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.join('friend-id-2', 'Ali');
+    expect(() => room.updateSettings('friend-id-1', { mode: 'draw2', timer: 15 })).toThrow(/host/);
+    expect(() => room.updateSettings('host-id-1', { mode: 'draw2', timer: 15 })).toThrow(/3 players/);
+    room.leave('friend-id-2');
+    room.updateSettings('host-id-1', { mode: 'draw2', timer: 15 });
+    expect(room.seats).toHaveLength(2);
+    expect(room.timer).toBe(15);
+  });
+
+  it('host leaving hands host to someone else', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.leave('host-id-1');
+    expect(room.viewFor('friend-id-1').isHost).toBe(true);
+  });
+});
+
+describe('playing', () => {
+  it('only the host can start; empty seats become bots', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    expect(() => room.start('friend-id-1')).toThrow(/host/);
+    room.start('host-id-1');
+    expect(room.seats.map((s) => s.kind)).toEqual(['human', 'human', 'bot', 'bot']);
+    expect(room.game).not.toBeNull();
+  });
+
+  it('each player sees only their own hand', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    const v = room.viewFor('friend-id-1');
+    expect(v.you).toBe(1);
+    expect(v.game!.hand).toEqual(room.game!.hands[1]);
+    const json = JSON.stringify(v);
+    for (const p of [0, 2, 3]) {
+      // Another player's hand never appears as a list in the payload.
+      expect(json).not.toContain(JSON.stringify(room.game!.hands[p]));
+    }
+  });
+
+  it('you cannot play for someone else', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    expect(() => room.act('friend-id-1', { type: 'pass', player: 0 })).toThrow(/seat/);
+  });
+
+  it('bots take their turns on their own', () => {
+    const { room } = makeRoom('draw2');
+    room.start('host-id-1');
+    for (let i = 0; i < 200 && room.game!.phase === 'playing'; i++) {
+      if (room.game!.current === 0) humanMove(room, 'host-id-1');
+      else vi.advanceTimersByTime(timing.botPlayMs);
+    }
+    expect(room.game!.phase).not.toBe('playing');
+  });
+
+  it('the turn clock plays for you when it runs out', () => {
+    const { room } = makeRoom('block4', 15);
+    room.start('host-id-1');
+    // Let bots play until it's the host's turn.
+    for (let i = 0; i < 20 && room.game!.current !== 0; i++) vi.advanceTimersByTime(timing.botPlayMs);
+    expect(room.game!.current).toBe(0);
+    expect(room.viewFor('host-id-1').turnRemainingMs).toBeGreaterThan(14_000);
+    const tilesBefore = room.game!.hands[0]!.length;
+    const lineBefore = room.game!.line.length;
+    vi.advanceTimersByTime(15_000);
+    const g = room.game!;
+    const played = g.line.length > lineBefore;
+    expect(played || g.current !== 0 || g.phase !== 'playing').toBe(true);
+    if (played) expect(g.hands[0]!.length).toBe(tilesBefore - 1);
+    expect(room.log.at(-1)!.text + room.log.at(-2)!.text).toMatch(/time's up/);
+  });
+
+  it('a disconnected player is played for after a grace period, even with no clock', () => {
+    const { room } = makeRoom('block4', 0);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.setConnected('friend-id-1', false);
+    for (let i = 0; i < 200 && room.game!.phase === 'playing'; i++) {
+      const cur = room.game!.current;
+      if (cur === 0) humanMove(room, 'host-id-1');
+      else if (cur === 1) vi.advanceTimersByTime(timing.disconnectGraceMs);
+      else vi.advanceTimersByTime(timing.botPlayMs);
+    }
+    expect(room.game!.phase).not.toBe('playing');
+  });
+
+  it('reconnecting keeps your seat and your tiles', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    const hand = room.game!.hands[1];
+    room.setConnected('friend-id-1', false);
+    expect(room.join('friend-id-1', 'Sam')).toBe(1);
+    expect(room.viewFor('friend-id-1').game!.hand).toEqual(hand);
+    expect(room.seats[1]!.connected).toBe(true);
+  });
+
+  it('leaving mid-game hands your tiles to a bot; a newcomer can take that seat', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.leave('friend-id-1');
+    expect(room.seats[1]!.kind).toBe('bot');
+    expect(room.join('friend-id-9', 'Late')).toBe(1);
+    expect(room.seats[1]!.name).toBe('Late');
+  });
+
+  it('if you leave on your turn, the bot replacing you plays right away', () => {
+    const { room } = makeRoom('block4', 60);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    // Bots play until it's a human's turn.
+    for (let i = 0; i < 20 && room.seats[room.game!.current]!.kind === 'bot'; i++) vi.advanceTimersByTime(timing.botPlayMs);
+    const leaver = room.game!.current === 0 ? 'host-id-1' : 'friend-id-1';
+    const seat = room.game!.current;
+    const line = room.game!.line.length;
+    room.leave(leaver);
+    vi.advanceTimersByTime(timing.botPlayMs);
+    expect(room.game!.current !== seat || room.game!.line.length > line || room.game!.phase !== 'playing').toBe(true);
+  });
+
+  it("taking over a bot's seat on its turn hands the turn to you, not the bot", () => {
+    const { room } = makeRoom('block4', 0);
+    room.start('host-id-1');
+    for (let i = 0; i < 20 && room.game!.current === 0; i++) humanMove(room, 'host-id-1');
+    const seat = room.game!.current;
+    expect(room.seats[seat]!.kind).toBe('bot');
+    // A friend joins: they land in the first bot seat. Make sure it's the one whose turn it is.
+    room.seats.forEach((s, i) => {
+      if (s.kind === 'bot' && i !== seat) s.kind = 'human';
+    });
+    expect(room.join('friend-id-1', 'Sam')).toBe(seat);
+    const line = room.game!.line.length;
+    vi.advanceTimersByTime(10_000);
+    expect(room.game!.current).toBe(seat);
+    expect(room.game!.line.length).toBe(line);
+  });
+
+  it('next round starts once every connected player is ready', () => {
+    const { room } = makeRoom('draw2');
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    for (let i = 0; i < 200 && room.game!.phase === 'playing'; i++) {
+      humanMove(room, room.game!.current === 0 ? 'host-id-1' : 'friend-id-1');
+    }
+    if (room.game!.phase === 'gameOver') return; // can't happen in one round of 2p, but be safe
+    expect(room.game!.phase).toBe('roundOver');
+    room.markReady('host-id-1');
+    expect(room.game!.phase).toBe('roundOver');
+    room.markReady('friend-id-1');
+    expect(room.game!.phase).toBe('playing');
+    expect(room.game!.round).toBe(2);
+  });
+
+  it('a player dropping out does not hold up the next round', () => {
+    const { room } = makeRoom('draw2');
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    for (let i = 0; i < 200 && room.game!.phase === 'playing'; i++) {
+      humanMove(room, room.game!.current === 0 ? 'host-id-1' : 'friend-id-1');
+    }
+    room.markReady('host-id-1');
+    room.setConnected('friend-id-1', false);
+    expect(room.game!.round).toBe(2);
+  });
+
+  it('back to the room clears bots and the game', () => {
+    const { room } = makeRoom();
+    room.start('host-id-1');
+    room.backToLobby('host-id-1');
+    expect(room.game).toBeNull();
+    expect(room.seats.map((s) => s.kind)).toEqual(['human', 'empty', 'empty', 'empty']);
+  });
+});

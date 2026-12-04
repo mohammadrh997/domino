@@ -1,0 +1,213 @@
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer, type Server as HttpServer } from 'node:http';
+import { extname, join, normalize, resolve } from 'node:path';
+import { Server, type Socket } from 'socket.io';
+import { normalizeCode, type Ack, type ClientToServer, type ServerToClient } from '@domino/engine';
+import { DEFAULT_TIMING, Room, RoomError, type RoomTiming } from './room';
+
+type IO = Server<ClientToServer, ServerToClient>;
+type ClientSocket = Socket<ClientToServer, ServerToClient>;
+
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
+const ROOM_IDLE_MS = 30 * 60_000;
+
+export interface ServerOptions {
+  port?: number;
+  /** Folder with the built client to serve, if any. */
+  staticDir?: string;
+  timing?: RoomTiming;
+  corsOrigin?: string | string[];
+}
+
+/**
+ * The game server: private rooms over Socket.IO, plus (optionally) the built web client.
+ * Players are identified by a random id their browser keeps, so a refresh or a dropped
+ * connection gets them straight back into their seat.
+ */
+export function startServer(opts: ServerOptions = {}) {
+  const rooms = new Map<string, Room>();
+  /** Which room each player is in. */
+  const roomOfPlayer = new Map<string, string>();
+  /** The live socket for each player (the newest tab wins). */
+  const socketOfPlayer = new Map<string, ClientSocket>();
+
+  const http = createServer((req, res) => serveStatic(opts.staticDir, req.url ?? '/', res));
+  const io: IO = new Server(http, {
+    cors: { origin: opts.corsOrigin ?? '*' },
+    pingInterval: 10_000,
+    pingTimeout: 8_000,
+  });
+
+  function broadcast(room: Room) {
+    for (const seat of room.seats) {
+      if (seat.kind !== 'human' || !seat.playerId) continue;
+      socketOfPlayer.get(seat.playerId)?.emit('room:state', room.viewFor(seat.playerId));
+    }
+  }
+
+  function newCode(): string {
+    for (;;) {
+      let code = '';
+      for (let i = 0; i < 4; i++) code += CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)];
+      if (!rooms.has(code)) return code;
+    }
+  }
+
+  function leaveCurrentRoom(playerId: string) {
+    const code = roomOfPlayer.get(playerId);
+    if (!code) return;
+    roomOfPlayer.delete(playerId);
+    const room = rooms.get(code);
+    if (!room) return;
+    room.leave(playerId);
+    if (room.humans().length === 0) closeRoom(room);
+  }
+
+  function closeRoom(room: Room) {
+    room.dispose();
+    rooms.delete(room.code);
+    for (const [pid, code] of roomOfPlayer) if (code === room.code) roomOfPlayer.delete(pid);
+  }
+
+  /** Run a handler and answer with ok/error. */
+  function handle<T extends object>(ack: ((r: Ack<T>) => void) | undefined, fn: () => T) {
+    try {
+      const result = fn();
+      ack?.({ ok: true, ...result });
+    } catch (e) {
+      const error = e instanceof RoomError ? e.message : 'Something went wrong';
+      if (!(e instanceof RoomError)) console.error(e);
+      ack?.({ ok: false, error });
+    }
+  }
+
+  io.on('connection', (socket: ClientSocket) => {
+    const playerId = String(socket.handshake.auth?.playerId ?? '');
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(playerId)) {
+      socket.disconnect(true);
+      return;
+    }
+    socketOfPlayer.get(playerId)?.disconnect(true);
+    socketOfPlayer.set(playerId, socket);
+
+    const room = () => {
+      const code = roomOfPlayer.get(playerId);
+      const r = code ? rooms.get(code) : undefined;
+      if (!r) throw new RoomError('You are not in a room');
+      return r;
+    };
+
+    // Back after a refresh or a dropped connection: straight back into your seat.
+    const code = roomOfPlayer.get(playerId);
+    const existing = code ? rooms.get(code) : undefined;
+    if (existing && existing.seatOf(playerId) !== null) existing.setConnected(playerId, true);
+
+    socket.on('room:create', (p, ack) =>
+      handle(ack, () => {
+        leaveCurrentRoom(playerId);
+        const code = newCode();
+        const r = new Room(code, { playerId, name: p.name }, { mode: p.mode, timer: p.timer }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        rooms.set(code, r);
+        roomOfPlayer.set(playerId, code);
+        broadcast(r);
+        return { code };
+      }),
+    );
+
+    socket.on('room:join', (p, ack) =>
+      handle(ack, () => {
+        const code = normalizeCode(p.code ?? '');
+        const r = rooms.get(code);
+        if (!r) throw new RoomError(`No room with code ${code || '?'}`);
+        if (roomOfPlayer.get(playerId) !== code) leaveCurrentRoom(playerId);
+        const seat = r.join(playerId, p.name ?? '');
+        roomOfPlayer.set(playerId, code);
+        return { seat };
+      }),
+    );
+
+    socket.on('room:leave', () => {
+      leaveCurrentRoom(playerId);
+      socket.emit('room:gone', { reason: 'left' });
+    });
+
+    socket.on('room:seat', (p, ack) => handle(ack, () => (room().moveSeat(playerId, Number(p.seat)), {})));
+    socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
+    socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
+    socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));
+    socket.on('game:action', (p, ack) => handle(ack, () => (room().act(playerId, p.action), {})));
+    socket.on('game:again', (ack) => handle(ack, () => (room().playAgain(playerId), {})));
+    socket.on('game:ready', () => handle(undefined, () => (room().markReady(playerId), {})));
+
+    socket.on('disconnect', () => {
+      if (socketOfPlayer.get(playerId) !== socket) return; // replaced by a newer tab
+      socketOfPlayer.delete(playerId);
+      const code = roomOfPlayer.get(playerId);
+      const r = code ? rooms.get(code) : undefined;
+      r?.setConnected(playerId, false);
+    });
+  });
+
+  // Close rooms nobody has touched for a while.
+  const sweeper = setInterval(() => {
+    const now = Date.now();
+    for (const r of rooms.values()) {
+      const anyoneHere = r.seats.some((s) => s.kind === 'human' && s.connected);
+      if (!anyoneHere && now - r.lastActivity > ROOM_IDLE_MS) closeRoom(r);
+    }
+  }, 60_000);
+  sweeper.unref();
+
+  const ready = new Promise<number>((res) => {
+    http.listen(opts.port ?? 3001, () => {
+      const addr = http.address();
+      res(typeof addr === 'object' && addr ? addr.port : (opts.port ?? 3001));
+    });
+  });
+
+  async function close() {
+    clearInterval(sweeper);
+    for (const r of rooms.values()) r.dispose();
+    await new Promise<void>((res) => io.close(() => res()));
+  }
+
+  return { http: http as HttpServer, io, rooms, ready, close };
+}
+
+// ---------------------------------------------------------------------------
+// Static files (the built client), so one service hosts everything.
+// ---------------------------------------------------------------------------
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+};
+
+function serveStatic(dir: string | undefined, url: string, res: import('node:http').ServerResponse) {
+  if (url === '/health') {
+    res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+  if (!dir || !existsSync(dir)) {
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('Domino game server');
+    return;
+  }
+  const root = resolve(dir);
+  const path = decodeURIComponent(url.split('?')[0] ?? '/');
+  let file = normalize(join(root, path));
+  if (!file.startsWith(root)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html');
+  const type = TYPES[extname(file)] ?? 'application/octet-stream';
+  const cache = file.includes(`${join(root, 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
+  res.writeHead(200, { 'content-type': type, 'cache-control': cache });
+  createReadStream(file).pipe(res);
+}

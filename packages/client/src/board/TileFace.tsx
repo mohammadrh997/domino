@@ -10,7 +10,7 @@ const SPOTS: Record<number, [number, number][]> = {
 };
 
 const SPREAD = 0.25;
-const PIP_R = 0.085;
+const PIP_R = 0.088;
 
 function Half({ value, cy }: { value: number; cy: number }) {
   return (
@@ -22,6 +22,29 @@ function Half({ value, cy }: { value: number; cy: number }) {
   );
 }
 
+/** Gradients shared by every tile on the page. Render once. */
+export function TileDefs() {
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+      <defs>
+        <radialGradient id="tile-face" cx="38%" cy="30%" r="85%">
+          <stop offset="0%" stopColor="#fffdf6" />
+          <stop offset="70%" stopColor="#f6f0e0" />
+          <stop offset="100%" stopColor="#e9dfc6" />
+        </radialGradient>
+        <radialGradient id="tile-pip" cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#4a4f4c" />
+          <stop offset="100%" stopColor="#141716" />
+        </radialGradient>
+        <linearGradient id="tile-back" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#8a2637" />
+          <stop offset="100%" stopColor="#5a1622" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 /**
  * A tile drawn upright, 1 × 2 units, centred on (0, 0). `top` is the upper half.
  * Rotate the parent group to lay it flat.
@@ -30,7 +53,9 @@ export function TileFace({ top, bottom }: { top: number; bottom: number }) {
   return (
     <g>
       <rect x={-0.48} y={-0.98} width={0.96} height={1.96} rx={0.12} className="tile-body" />
+      <rect x={-0.43} y={-0.93} width={0.86} height={1.86} rx={0.09} className="tile-bevel" />
       <line x1={-0.32} x2={0.32} y1={0} y2={0} className="tile-divider" />
+      <circle cx={0} cy={0} r={0.045} className="tile-pin" />
       <Half value={top} cy={-0.5} />
       <Half value={bottom} cy={0.5} />
     </g>
