@@ -178,6 +178,20 @@ describe('server over sockets', () => {
     expect(await signal).toMatchObject({ from: 4, session: wSession });
   });
 
+  it('the host removes someone: they are told, and can come back with the code', async () => {
+    const a = client('kick-player-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'block4', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const b = client('kick-player-b');
+    await b.emitWithAck('room:join', { code, name: 'B' });
+    expect(await b.emitWithAck('room:kick', { slot: 0 })).toEqual({ ok: false, error: 'Only the host can do that' });
+    const gone = new Promise<{ reason: string }>((res) => b.on('room:gone', res));
+    expect(await a.emitWithAck('room:kick', { slot: 1 })).toEqual({ ok: true });
+    expect(await gone).toEqual({ reason: 'kicked' });
+    expect(server.rooms.get(code)!.seats[1]!.kind).toBe('empty');
+    expect(await b.emitWithAck('room:join', { code, name: 'B' })).toEqual({ ok: true, seat: 1 });
+  });
+
   it('a wrong code gives a clear error', async () => {
     const c = client('lost-player-1');
     const r = await c.emitWithAck('room:join', { code: 'ZZZZ', name: 'X' });

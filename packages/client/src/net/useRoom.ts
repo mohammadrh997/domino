@@ -41,7 +41,10 @@ export function useRoom() {
   useEffect(() => {
     const s = getSocket();
     const onState = (v: RoomView) => setView(v);
-    const onGone = () => setView(null);
+    const onGone = (p: { reason: string }) => {
+      setView(null);
+      if (p?.reason === 'kicked') setNotice('The host removed you from the room. You can join again with the code.');
+    };
     const onConnect = () => {
       setStatus('online');
       // Back online while in a room: make sure the server still has us.
@@ -97,6 +100,8 @@ export function useRoom() {
     },
     seat: (seat: number) => call((s) => s.emitWithAck('room:seat', { seat })),
     watch: () => call((s) => s.emitWithAck('room:watch')),
+    kick: (slot: number) => call((s) => s.emitWithAck('room:kick', { slot })),
+    mute: (slot: number, muted: boolean) => call((s) => s.emitWithAck('room:mute', { slot, muted })),
     settings: (mode: Mode, timer: number, bots: BotLevel) => call((s) => s.emitWithAck('room:settings', { mode, timer, bots })),
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),

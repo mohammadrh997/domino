@@ -32,6 +32,7 @@ export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: ()
     bots: g.names.map((_, i) => i !== HUMAN),
     timerSeconds: settings.timer,
     turnRemainingMs: g.deadline ? Math.max(0, g.deadline - Date.now()) : null,
+    turnTotalMs: g.deadline ? settings.timer * 1000 : null,
     log: g.log,
     act: g.act,
     react,

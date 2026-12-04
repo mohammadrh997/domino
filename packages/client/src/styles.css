@@ -50,7 +50,7 @@ body,
 /* The room around the table: dark, warm, lit from above. */
 body {
   background:
-    radial-gradient(ellipse 80% 60% at 50% 35%, rgba(255, 196, 120, 0.1), transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 35%, rgba(255, 196, 120, 0.06), transparent 70%),
     var(--grain),
     linear-gradient(180deg, var(--walnut-1), var(--walnut-0));
   background-attachment: fixed;
@@ -72,7 +72,7 @@ button {
 }
 .tile-bevel {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.75);
+  stroke: rgba(255, 255, 255, 0.4);
   stroke-width: 0.025;
 }
 .tile-divider {
@@ -120,24 +120,21 @@ button {
   box-shadow: none;
 }
 .btn-primary {
-  background: linear-gradient(180deg, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  background: #d4b26c;
   color: #2a1a06;
-  border-color: #b8924a;
+  border-color: #a8873f;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 3px 0 #6e5224,
-    0 6px 14px rgba(0, 0, 0, 0.35);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+    0 2px 0 #6e5224,
+    0 3px 8px rgba(0, 0, 0, 0.25);
 }
 .btn-primary:hover {
-  background: linear-gradient(180deg, #fbe5b0, var(--brass-hi) 55%, var(--brass));
+  background: #dcbc7a;
 }
 .btn-primary:active {
   transform: translateY(2px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    0 1px 0 #6e5224,
-    0 3px 8px rgba(0, 0, 0, 0.3);
+    0 0 0 #6e5224,
+    0 2px 5px rgba(0, 0, 0, 0.25);
 }
 .btn-big {
   width: 100%;
@@ -451,11 +448,10 @@ button {
   font-weight: 700;
   color: #22160a;
   border-radius: 10px;
-  background: radial-gradient(ellipse at 35% 25%, #fffaf0, #f1e6cc 65%, #ddcda8);
+  background: #efe5cd;
   box-shadow:
-    inset 0 -3px 0 rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 #fff,
-    0 6px 14px rgba(0, 0, 0, 0.45);
+    inset 0 -3px 0 rgba(0, 0, 0, 0.1),
+    0 4px 10px rgba(0, 0, 0, 0.35);
   animation: deal-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.1) backwards;
   --deal-x: 0;
   --deal-y: -30px;
@@ -540,8 +536,7 @@ button {
   grid-area: right;
 }
 .table-seat.mine {
-  border-color: var(--brass-hi);
-  box-shadow: 0 0 14px rgba(241, 215, 154, 0.3);
+  border-color: var(--brass);
 }
 .table-seat.open {
   border-style: dashed;
@@ -813,7 +808,7 @@ button {
   border-radius: 24px;
   /* The felt… */
   background:
-    radial-gradient(ellipse at 50% 40%, rgba(255, 230, 170, 0.08), transparent 60%),
+    radial-gradient(ellipse at 50% 40%, rgba(255, 230, 170, 0.04), transparent 60%),
     var(--felt-weave),
     radial-gradient(ellipse at 50% 45%, var(--felt-1), var(--felt-2) 60%, var(--felt-3));
   /* …inside a wooden rim with a brass line. */
@@ -1021,18 +1016,6 @@ button {
 }
 .seat-active .seat-label {
   border-color: var(--brass-hi);
-  box-shadow: 0 0 14px rgba(241, 215, 154, 0.35);
-}
-.seat-active {
-  animation: seat-pulse 1.4s ease-in-out infinite alternate;
-}
-@keyframes seat-pulse {
-  from {
-    filter: drop-shadow(0 0 0 rgba(241, 215, 154, 0));
-  }
-  to {
-    filter: drop-shadow(0 0 8px rgba(241, 215, 154, 0.35));
-  }
 }
 .seat-offline {
   opacity: 0.55;
@@ -1237,16 +1220,8 @@ button {
   position: absolute;
   inset: -1px 0 auto 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--brass-hi), transparent);
-  animation: turn-glow 1.6s ease-in-out infinite alternate;
-}
-@keyframes turn-glow {
-  from {
-    opacity: 0.4;
-  }
-  to {
-    opacity: 1;
-  }
+  background: linear-gradient(90deg, transparent, var(--brass), transparent);
+  opacity: 0.8;
 }
 .me-bar {
   display: grid;
@@ -1268,7 +1243,6 @@ button {
   height: 8px;
   border-radius: 50%;
   background: var(--brass-hi);
-  box-shadow: 0 0 10px var(--brass-hi);
 }
 .status {
   color: var(--cream-dim);
@@ -1368,7 +1342,7 @@ button {
 .hand-tile.selected,
 .me-active .hand-tile.selected {
   transform: translateY(-14px);
-  filter: drop-shadow(0 0 0.35rem var(--brass-hi)) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 0 0.15rem rgba(241, 215, 154, 0.6)) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.4));
 }
 /* Any tile can be picked up to rearrange the hand. While one is dragged over the hand, the tiles
    in between slide sideways (--shift) to open its new spot; the slots themselves never move. */
@@ -1451,7 +1425,6 @@ button {
 }
 .panel-final h2.win {
   font-size: 2rem;
-  text-shadow: 0 0 24px rgba(241, 215, 154, 0.45);
 }
 .headline {
   text-align: center;
@@ -1657,9 +1630,9 @@ button {
 .seat-winner .seat-pips,
 .seat-winner .seat-out,
 .hand-pips-marked {
-  background: linear-gradient(180deg, #f1d79a, #c99a4a);
+  background: #d9b46a;
   color: #2a1a06;
-  box-shadow: 0 0 18px rgba(241, 215, 154, 0.7);
+  box-shadow: 0 0 6px rgba(241, 215, 154, 0.3);
   animation: mark-pop 0.5s cubic-bezier(0.3, 1.8, 0.5, 1);
 }
 @keyframes mark-pop {
@@ -1683,9 +1656,8 @@ button {
 }
 .seat-winner .seat-label {
   border-color: var(--brass-hi);
-  background: linear-gradient(180deg, #e9c97f, #b88a3e);
+  background: #d2ad64;
   color: #2a1a06;
-  box-shadow: 0 0 18px rgba(241, 215, 154, 0.55);
 }
 .seat-winner .tag {
   background: rgba(42, 26, 6, 0.18);
@@ -1727,7 +1699,6 @@ button {
 }
 .game-verdict.win {
   color: var(--brass-hi);
-  text-shadow: 0 0 20px rgba(241, 215, 154, 0.45);
 }
 .round-card-verdict {
   display: flex;
@@ -1751,7 +1722,6 @@ button {
 .round-card-win .verdict-text,
 .round-card-win .verdict-points {
   color: var(--brass-hi);
-  text-shadow: 0 0 22px rgba(241, 215, 154, 0.4);
 }
 .round-card-lose .verdict-text,
 .round-card-lose .verdict-points {
@@ -1959,12 +1929,12 @@ button {
 .turn-edge::after {
   content: '';
   position: absolute;
-  background: var(--brass-hi);
+  background: var(--brass);
   border-radius: 3px;
-  box-shadow: 0 0 14px 3px rgba(241, 215, 154, 0.75);
+  box-shadow: 0 0 6px rgba(241, 215, 154, 0.35);
 }
 .turn-edge-bottom {
-  background: linear-gradient(0deg, rgba(241, 215, 154, 0.22), transparent 26%);
+  background: linear-gradient(0deg, rgba(241, 215, 154, 0.1), transparent 22%);
 }
 .turn-edge-bottom::after {
   left: 30%;
@@ -1973,7 +1943,7 @@ button {
   height: 3px;
 }
 .turn-edge-top {
-  background: linear-gradient(180deg, rgba(241, 215, 154, 0.22), transparent 26%);
+  background: linear-gradient(180deg, rgba(241, 215, 154, 0.1), transparent 22%);
 }
 .turn-edge-top::after {
   left: 30%;
@@ -1982,7 +1952,7 @@ button {
   height: 3px;
 }
 .turn-edge-left {
-  background: linear-gradient(90deg, rgba(241, 215, 154, 0.22), transparent 26%);
+  background: linear-gradient(90deg, rgba(241, 215, 154, 0.1), transparent 22%);
 }
 .turn-edge-left::after {
   top: 30%;
@@ -1991,7 +1961,7 @@ button {
   width: 3px;
 }
 .turn-edge-right {
-  background: linear-gradient(270deg, rgba(241, 215, 154, 0.22), transparent 26%);
+  background: linear-gradient(270deg, rgba(241, 215, 154, 0.1), transparent 22%);
 }
 .turn-edge-right::after {
   top: 30%;
@@ -2220,9 +2190,8 @@ button {
 }
 .voice-on.speaking {
   box-shadow:
-    0 0 0 3px rgba(143, 220, 156, 0.45),
-    0 0 16px rgba(143, 220, 156, 0.55),
-    0 4px 12px rgba(0, 0, 0, 0.5);
+    0 0 0 2px rgba(143, 220, 156, 0.5),
+    0 4px 12px rgba(0, 0, 0, 0.4);
 }
 .voice-on.muted {
   color: var(--danger);
@@ -2234,7 +2203,7 @@ button {
   font-size: 1.05rem;
   color: #fff;
   border-color: #8f2b22;
-  background: linear-gradient(180deg, #c2473a, #8f2b22);
+  background: #a63a2f;
 }
 
 /* The mic on a player's name plate: green while they talk, tap it to mute them for yourself. */
@@ -2275,7 +2244,6 @@ button {
 }
 .seat-speaking .seat-label {
   border-color: rgba(143, 220, 156, 0.85);
-  box-shadow: 0 0 12px rgba(143, 220, 156, 0.45);
 }
 
 /* ---------- Quick reactions ---------- */
@@ -2809,4 +2777,118 @@ button {
   .sheet-pop {
     padding-top: 2.4rem;
   }
+}
+
+/* ---------- Host menu: mute someone, or take them out of the room ---------- */
+
+.host-menu {
+  position: relative;
+  display: inline-flex;
+}
+.host-menu-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.host-menu-btn:hover,
+.host-menu-btn[aria-expanded='true'] {
+  color: var(--cream);
+  background: rgba(0, 0, 0, 0.5);
+}
+.host-menu-btn.host-muted {
+  color: var(--danger);
+  background: rgba(255, 123, 107, 0.18);
+}
+.host-menu-list {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  padding: 0.3rem;
+  border-radius: 10px;
+  background: var(--walnut-1);
+  border: 1px solid rgba(216, 180, 106, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.host-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  text-align: left;
+}
+.host-menu-list button:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.host-menu-list button.danger {
+  color: var(--danger);
+}
+/* Near the edges, open towards the middle. */
+.seat-left .host-menu-list,
+.table-seat-left .host-menu-list {
+  left: 0;
+  transform: none;
+}
+.seat-right .host-menu-list,
+.table-seat-right .host-menu-list,
+.me-name .host-menu-list {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.me-name .host-menu-list {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
+  left: 0;
+  right: auto;
+}
+.voice-on:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+/* On the room screen the ⋯ sits on the corner of the player's seat. */
+.table-seat {
+  position: relative;
+}
+.table-seat > .host-menu {
+  position: absolute;
+  top: -0.55rem;
+  right: -0.55rem;
+}
+.table-seat > .host-menu .host-menu-btn {
+  background: var(--walnut-2);
+  border: 1px solid rgba(216, 180, 106, 0.35);
+}
+.table-seat:has(.host-menu-list),
+.seat:has(.host-menu-list),
+.watcher:has(.host-menu-list) {
+  z-index: 50;
+}
+.table-seat-left > .host-menu .host-menu-list {
+  left: 0;
+}
+.table-seat-right > .host-menu .host-menu-list,
+.table-seat-top > .host-menu .host-menu-list,
+.table-seat-bottom > .host-menu .host-menu-list {
+  left: auto;
+  right: 0;
+  transform: none;
 }

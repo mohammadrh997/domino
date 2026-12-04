@@ -20,6 +20,7 @@ export function voiceUi(api: VoiceApi, view: RoomView): VoiceUi {
     joined: api.joined,
     joining: api.joining,
     muted: api.muted,
+    hostMuted: api.hostMuted,
     speaking: me !== null && api.speaking.has(me),
     seats,
     join: () => void api.join(),

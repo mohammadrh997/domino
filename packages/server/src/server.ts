@@ -141,6 +141,16 @@ export function startServer(opts: ServerOptions = {}) {
 
     socket.on('room:seat', (p, ack) => handle(ack, () => (room().moveSeat(playerId, Number(p.seat)), {})));
     socket.on('room:watch', (ack) => handle(ack, () => (room().watch(playerId), {})));
+    socket.on('room:kick', (p, ack) =>
+      handle(ack, () => {
+        const r = room();
+        const out = r.kick(playerId, Number(p?.slot));
+        roomOfPlayer.delete(out);
+        socketOfPlayer.get(out)?.emit('room:gone', { reason: 'kicked' });
+        return {};
+      }),
+    );
+    socket.on('room:mute', (p, ack) => handle(ack, () => (room().hostMute(playerId, Number(p?.slot), !!p?.muted), {})));
     socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
     socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
     socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));

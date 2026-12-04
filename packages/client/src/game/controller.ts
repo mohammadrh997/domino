@@ -1,4 +1,5 @@
 import type { Action, LogLine, PlayerView, Reaction } from '@domino/engine';
+import type { HostControls } from './HostMenu';
 
 /** Another player's voice chat, as you see it. */
 export interface SeatVoiceUi {
@@ -17,6 +18,8 @@ export interface VoiceUi {
   joined: boolean;
   joining: boolean;
   muted: boolean;
+  /** The host muted you. */
+  hostMuted: boolean;
   /** You're talking right now. */
   speaking: boolean;
   /** Per seat, then watchers by slot; null if not in voice (and for you). */
@@ -42,6 +45,8 @@ export interface GameController {
   timerSeconds: number;
   /** Time left on your turn when this view was made. */
   turnRemainingMs: number | null;
+  /** The whole length of the current turn's clock (shorter for someone who keeps running out). */
+  turnTotalMs: number | null;
   log: LogLine[];
   roomCode?: string;
   act(action: Action): void;
@@ -72,4 +77,6 @@ export interface GameController {
   watchers?: { slot: number; name: string; isYou: boolean }[];
   /** You're watching: take over the bot in `seat`. */
   onTakeSeat?: (seat: number) => void;
+  /** You're the host of an online room: mute or remove people. */
+  host?: HostControls;
 }

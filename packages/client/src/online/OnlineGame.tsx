@@ -4,6 +4,7 @@ import type { GameController } from '../game/controller';
 import { Game } from '../game/Game';
 import type { RoomApi } from '../net/useRoom';
 import type { VoiceApi } from '../net/useVoice';
+import { hostControls } from './hostControls';
 import { voiceUi } from './voiceUi';
 
 /** The game screen, driven by the server's view of the room. */
@@ -36,6 +37,7 @@ export function OnlineGame({
     bots: view.seats.map((s) => s.kind === 'bot'),
     timerSeconds: view.timer,
     turnRemainingMs: view.turnRemainingMs,
+    turnTotalMs: view.turnTotalMs,
     log: view.log,
     roomCode: view.code,
     react: room.react,
@@ -76,6 +78,7 @@ export function OnlineGame({
     },
     voice: voiceUi(voice, view),
     watchers: view.watchers.map((w) => ({ slot: w.slot, name: w.name, isYou: w.isYou })),
+    host: view.isHost ? hostControls(room, view, onError) : undefined,
     onTakeSeat: view.watching
       ? async (seat: number) => {
           const r = await room.seat(seat);

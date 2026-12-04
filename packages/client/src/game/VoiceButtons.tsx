@@ -27,12 +27,13 @@ export function VoiceButtons({ v, labelled, className = '' }: { v: VoiceUi; labe
       <button
         className={`voice-btn voice-on ${v.muted ? 'muted' : ''} ${v.speaking && !v.muted ? 'speaking' : ''} ${labelled ? 'voice-btn-wide' : ''}`}
         onClick={v.toggleMute}
+        disabled={v.hostMuted}
         aria-pressed={v.muted}
-        aria-label={v.muted ? 'Unmute your mic' : 'Mute your mic'}
-        title={v.muted ? 'Unmute your mic' : 'Mute your mic'}
+        aria-label={v.hostMuted ? 'The host muted you' : v.muted ? 'Unmute your mic' : 'Mute your mic'}
+        title={v.hostMuted ? 'The host muted you' : v.muted ? 'Unmute your mic' : 'Mute your mic'}
       >
         <MicIcon off={v.muted} />
-        {labelled && <span>{v.muted ? 'Muted' : 'Mic on'}</span>}
+        {labelled && <span>{v.hostMuted ? 'Muted by host' : v.muted ? 'Muted' : 'Mic on'}</span>}
       </button>
       <button className="voice-btn voice-leave" onClick={v.leave} aria-label="Leave voice chat" title="Leave voice chat">
         <HangUpIcon />

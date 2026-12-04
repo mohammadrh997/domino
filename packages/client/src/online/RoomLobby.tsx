@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { BOT_LEVELS, TIMER_CHOICES, type Mode, type RoomView, type SeatView } from '@domino/engine';
+import { HostMenu } from '../game/HostMenu';
 import { SeatMic, VoiceButtons } from '../game/VoiceButtons';
 import type { RoomApi } from '../net/useRoom';
 import type { VoiceApi } from '../net/useVoice';
 import { MODE_INFO } from '../modes';
+import { hostControls } from './hostControls';
 import { voiceUi } from './voiceUi';
 
 export function inviteLink(code: string): string {
@@ -26,6 +28,7 @@ export function RoomLobby({
   onError: (e: string) => void;
 }) {
   const v = voiceUi(voice, view);
+  const host = view.isHost ? hostControls(room, view, onError) : null;
   const [copied, setCopied] = useState(false);
   const link = inviteLink(view.code);
   const teams = view.mode === 'block4';
@@ -90,6 +93,7 @@ export function RoomLobby({
                 <SeatMic voice={v.seats[s.seat]!} name={s.name} onToggle={() => v.toggleSilence(s.seat)} />
               )}
             </span>
+            {host && !s.isYou && <HostMenu host={host} slot={s.seat} name={s.name} />}
             <span className="table-seat-tags">
               {s.isYou && <span className="tag">you</span>}
               {partner && <span className="tag">partner</span>}
@@ -151,6 +155,7 @@ export function RoomLobby({
                   {w.isYou && <span className="tag">you</span>}
                   {w.isHost && <span className="tag tag-dim">host</span>}
                   {v.seats[w.slot] && <SeatMic voice={v.seats[w.slot]!} name={w.name} onToggle={() => v.toggleSilence(w.slot)} />}
+                  {host && !w.isYou && <HostMenu host={host} slot={w.slot} name={w.name} />}
                 </span>
               ))}
             </div>

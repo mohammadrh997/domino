@@ -44,6 +44,8 @@ export interface VoiceApi {
   joined: boolean;
   joining: boolean;
   muted: boolean;
+  /** The host muted you: you can't unmute until they let you. */
+  hostMuted: boolean;
   problem: VoiceProblem;
   /** Seats talking right now (including yours). */
   speaking: ReadonlySet<number>;
@@ -77,10 +79,12 @@ function isLoud(m: Meter, now: number): boolean {
 }
 
 /** Everyone who can be in voice: players by seat, watchers by their slot. */
-export function voiceMembers(view: RoomView): { slot: number; isYou: boolean; voice: RoomView['seats'][number]['voice'] }[] {
+export function voiceMembers(
+  view: RoomView,
+): { slot: number; isYou: boolean; voice: RoomView['seats'][number]['voice']; hostMuted: boolean }[] {
   return [
-    ...view.seats.map((s) => ({ slot: s.seat, isYou: s.isYou, voice: s.voice })),
-    ...view.watchers.map((w) => ({ slot: w.slot, isYou: w.isYou, voice: w.voice })),
+    ...view.seats.map((s) => ({ slot: s.seat, isYou: s.isYou, voice: s.voice, hostMuted: s.hostMuted })),
+    ...view.watchers.map((w) => ({ slot: w.slot, isYou: w.isYou, voice: w.voice, hostMuted: w.hostMuted })),
   ];
 }
 
@@ -120,6 +124,13 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const me = mySlot(view);
   const mySession = members.find((m) => m.isYou)?.voice?.session ?? null;
   /** Who's in voice, and in which session: the connections follow this. */
+  const hostMuted = !!members.find((m) => m.isYou)?.hostMuted;
+  const hostMutedRef = useRef(hostMuted);
+  hostMutedRef.current = hostMuted;
+  /** Slots the host muted: we don't play them, even if their page keeps sending. */
+  const gaggedKey = members.filter((m) => m.hostMuted && !m.isYou).map((m) => m.slot).join(',');
+  const gagged = useRef<ReadonlySet<number>>(new Set());
+  const heard = (seat: number) => !silencedRef.current.has(seat) && !gagged.current.has(seat);
   const voiceKey = members.map((m) => (m.voice ? `${m.slot}:${m.voice.session}` : '-')).join(',');
 
   const setLink = useCallback((seat: number, on: boolean) => {
@@ -154,7 +165,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
       for (const t of stream.getTracks()) pc.addTrack(t, stream);
       const audio = new Audio();
       audio.autoplay = true;
-      audio.muted = silencedRef.current.has(seat);
+      audio.muted = !heard(seat);
       const peer: Peer = { key, seat, session, pc, audio, pending: [], meter: null };
 
       pc.onicecandidate = (e) => {
@@ -268,6 +279,20 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     }
   }, [joined, status, view, me]);
 
+  // The host muted us: mic off, until we unmute ourselves after they allow it.
+  useEffect(() => {
+    if (!hostMuted) return;
+    mutedRef.current = true;
+    for (const t of local.current?.getAudioTracks() ?? []) t.enabled = false;
+    setMuted(true);
+  }, [hostMuted, joined]);
+
+  // Don't play anyone the host muted.
+  useEffect(() => {
+    gagged.current = new Set(gaggedKey ? gaggedKey.split(',').map(Number) : []);
+    for (const p of peers.current.values()) p.audio.muted = !heard(p.seat);
+  }, [gaggedKey]);
+
   // Who's talking.
   useEffect(() => {
     if (!joined) return;
@@ -298,10 +323,12 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
       ctx.current = ac;
       void ac.resume();
       localMeter.current = makeMeter(ac, stream);
-      mutedRef.current = false;
-      setMuted(false);
+      const startMuted = hostMutedRef.current;
+      for (const t of stream.getAudioTracks()) t.enabled = !startMuted;
+      mutedRef.current = startMuted;
+      setMuted(startMuted);
       setJoined(true);
-      getSocket().emit('voice:set', { on: true, muted: false });
+      getSocket().emit('voice:set', { on: true, muted: startMuted });
     } catch (e) {
       const name = (e as DOMException | undefined)?.name;
       setProblem(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'no-mic');
@@ -324,6 +351,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
 
   const toggleMute = useCallback(() => {
     const next = !mutedRef.current;
+    if (!next && hostMutedRef.current) return; // the host has to let you talk first
     mutedRef.current = next;
     for (const t of local.current?.getAudioTracks() ?? []) t.enabled = !next;
     setMuted(next);
@@ -335,7 +363,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     if (next.has(seat)) next.delete(seat);
     else next.add(seat);
     silencedRef.current = next;
-    for (const p of peers.current.values()) if (p.seat === seat) p.audio.muted = next.has(seat);
+    for (const p of peers.current.values()) if (p.seat === seat) p.audio.muted = !heard(seat);
     setSilenced(next);
   }, []);
 
@@ -346,5 +374,5 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   }, [inRoom, leave]);
   useEffect(() => () => leave(), [leave]);
 
-  return { supported, joined, joining, muted, problem, speaking, silenced, linked, join, leave, toggleMute, toggleSilence };
+  return { supported, joined, joining, muted, hostMuted, problem, speaking, silenced, linked, join, leave, toggleMute, toggleSilence };
 }

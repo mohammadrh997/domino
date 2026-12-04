@@ -345,3 +345,114 @@ describe('playing', () => {
     expect(room.seats.map((s) => s.kind)).toEqual(['human', 'empty', 'empty', 'empty']);
   });
 });
+
+describe('running out of time', () => {
+  /** Play the game on: the host moves, everyone else is left to the clocks. Notes the friend's clock each turn. */
+  function playOn(room: Room, until: () => boolean, clocks: number[]) {
+    for (let i = 0; i < 600 && !until(); i++) {
+      const g = room.game!;
+      if (g.phase !== 'playing') {
+        room.markReady('host-id-1');
+        room.markReady('friend-id-1');
+        continue;
+      }
+      if (g.current === 0) {
+        humanMove(room, 'host-id-1');
+        continue;
+      }
+      const total = room.viewFor('host-id-1').turnTotalMs;
+      if (total !== null && room.seats[1]!.kind === 'human') clocks.push(total);
+      vi.advanceTimersByTime(total ?? Math.max(timing.autoPassMs, timing.botPlayMs));
+    }
+  }
+
+  it('offline: twice out of time halves the clock, and the third time a bot takes the seat', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.setConnected('friend-id-1', false);
+    const clocks: number[] = [];
+    playOn(room, () => room.seats[1]!.kind !== 'human', clocks);
+    // Offline, the clock is the shorter grace period; then half of it.
+    expect(clocks).toEqual([timing.disconnectGraceMs, timing.disconnectGraceMs, timing.disconnectGraceMs / 2]);
+    expect(room.seats[1]!.kind).toBe('bot');
+    expect(room.log.map((l) => l.text).join('\n')).toMatch(/Sam is offline; a bot took their seat/);
+    // Back online, they're watching and can take their seat back from the bot.
+    expect(room.watcherOf('friend-id-1')).toMatchObject({ connected: false });
+    room.setConnected('friend-id-1', true);
+    room.moveSeat('friend-id-1', 1);
+    expect(room.seatOf('friend-id-1')).toBe(1);
+  });
+
+  it('online but not playing: a shorter clock, never replaced; playing yourself brings the full clock back', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    const clocks: number[] = [];
+    playOn(room, () => clocks.length >= 4, clocks);
+    expect(clocks).toEqual([30_000, 30_000, 15_000, 15_000]);
+    expect(room.seats[1]!.kind).toBe('human');
+    // Their move now: they play, and next time it's the full clock again.
+    playOn(room, () => room.game!.phase === 'playing' && room.game!.current === 1, []);
+    humanMove(room, 'friend-id-1');
+    const after: number[] = [];
+    playOn(room, () => after.length >= 1, after);
+    expect(after).toEqual([30_000]);
+  });
+
+  it('coming back online gives a normal clock again', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.setConnected('friend-id-1', false);
+    const clocks: number[] = [];
+    playOn(room, () => clocks.length >= 2, clocks);
+    room.setConnected('friend-id-1', true);
+    playOn(room, () => clocks.length >= 3, clocks);
+    expect(clocks.at(-1)).toBe(30_000);
+  });
+});
+
+describe('host controls', () => {
+  it('the host can remove a player: in the room their seat opens up', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.join('friend-id-2', 'Ali');
+    expect(() => room.kick('friend-id-1', 2)).toThrow(/host/);
+    expect(() => room.kick('host-id-1', 0)).toThrow(/yourself/);
+    expect(() => room.kick('host-id-1', 3)).toThrow(/Nobody/);
+    expect(room.kick('host-id-1', 2)).toBe('friend-id-2');
+    expect(room.seats[2]!.kind).toBe('empty');
+    // They can come back with the code.
+    expect(room.join('friend-id-2', 'Ali')).toBe(2);
+  });
+
+  it('mid-game a bot keeps their tiles; watchers can be removed too', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.join('watcher-id-1', 'Wes');
+    room.kick('host-id-1', 1);
+    expect(room.seats[1]!.kind).toBe('bot');
+    expect(room.game!.hands[1]!.length).toBeGreaterThan(0);
+    expect(room.kick('host-id-1', 4)).toBe('watcher-id-1');
+    expect(room.watchers).toHaveLength(0);
+  });
+
+  it('the host can mute someone; they stay muted until the host lets them talk', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.setVoice('friend-id-1', true, false);
+    expect(() => room.hostMute('friend-id-1', 0, true)).toThrow(/host/);
+    room.hostMute('host-id-1', 1, true);
+    expect(room.viewFor('host-id-1').seats[1]!).toMatchObject({ hostMuted: true, voice: { muted: true } });
+    room.setVoice('friend-id-1', true, false); // tries to unmute
+    expect(room.voiceOf('friend-id-1')!.muted).toBe(true);
+    // Still muted after getting up to watch.
+    room.watch('friend-id-1');
+    expect(room.viewFor('host-id-1').watchers[0]!.hostMuted).toBe(true);
+    room.hostMute('host-id-1', 4, false);
+    room.setVoice('friend-id-1', true, false);
+    expect(room.voiceOf('friend-id-1')!.muted).toBe(false);
+  });
+});

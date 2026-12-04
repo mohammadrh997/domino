@@ -49,6 +49,8 @@ export interface SeatView {
   isYou: boolean;
   /** In voice chat, or null. */
   voice: SeatVoice | null;
+  /** The host muted them: they can't unmute until the host lets them. */
+  hostMuted: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ export interface WatcherView {
   isHost: boolean;
   isYou: boolean;
   voice: SeatVoice | null;
+  hostMuted: boolean;
 }
 
 export interface LogLine {
@@ -101,6 +104,8 @@ export interface RoomView {
   game: PlayerView | null;
   /** Milliseconds left on the current turn's clock, if there is one. */
   turnRemainingMs: number | null;
+  /** The full length of the current turn's clock (shorter for a player who keeps timing out). */
+  turnTotalMs: number | null;
   /** Seats that pressed "Next round". */
   ready: number[];
   log: LogLine[];
@@ -118,6 +123,10 @@ export interface ClientToServer {
   /** Leave your seat and watch instead. */
   'room:watch': (ack: (r: Ack) => void) => void;
   'room:settings': (p: { mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack) => void) => void;
+  /** Host: take someone (seat or watcher slot) out of the room. They can come back with the code. */
+  'room:kick': (p: { slot: number }, ack: (r: Ack) => void) => void;
+  /** Host: mute someone's voice (or let them talk again). */
+  'room:mute': (p: { slot: number; muted: boolean }, ack: (r: Ack) => void) => void;
   'room:start': (ack: (r: Ack) => void) => void;
   'room:lobby': (ack: (r: Ack) => void) => void;
   'game:action': (p: { action: Action }, ack: (r: Ack) => void) => void;
@@ -132,7 +141,7 @@ export interface ClientToServer {
 
 export interface ServerToClient {
   'room:state': (view: RoomView) => void;
-  /** You are no longer in the room (you left, or the room closed). */
+  /** You are no longer in the room (you left, the host removed you, or the room closed). */
   'room:gone': (p: { reason: string }) => void;
   /** Someone in the room sent a quick reaction. */
   'room:reaction': (r: Reaction) => void;

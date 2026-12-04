@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { handPips, openEnds, otherPip, REACTIONS, sameTile, tileKey, type End, type Tile } from '@domino/engine';
 import { Board, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
@@ -6,6 +6,7 @@ import { buzz, sfx } from '../sound';
 import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
+import { HostMenu } from './HostMenu';
 import { SeatMic, VoiceButtons } from './VoiceButtons';
 
 /** A tile being dragged. Where the finger is lives in a ref, so moving doesn't redraw the screen. */
@@ -540,9 +541,12 @@ export function Game({ c }: { c: GameController }) {
             voice={c.voice?.seats[player] ?? null}
             onToggleVoice={() => c.voice?.toggleSilence(player)}
             clock={
-              view.phase === 'playing' && view.current === player && c.timerSeconds > 0 && c.turnRemainingMs !== null
-                ? { key: turnKey, totalMs: c.timerSeconds * 1000, remainingMs: c.turnRemainingMs }
+              view.phase === 'playing' && view.current === player && c.turnTotalMs && c.turnRemainingMs !== null
+                ? { key: turnKey, totalMs: c.turnTotalMs, remainingMs: c.turnRemainingMs }
                 : null
+            }
+            hostMenu={
+              c.host && !c.bots[player] ? <HostMenu host={c.host} slot={player} name={names[player]!} /> : null
             }
           />
         ))}
@@ -562,6 +566,7 @@ export function Game({ c }: { c: GameController }) {
                   {c.voice?.seats[w.slot] && (
                     <SeatMic voice={c.voice.seats[w.slot]!} name={w.name} onToggle={() => c.voice!.toggleSilence(w.slot)} />
                   )}
+                  {c.host && !w.isYou && <HostMenu host={c.host} slot={w.slot} name={w.name} />}
                 </span>
               ))}
             </div>
@@ -663,6 +668,7 @@ export function Game({ c }: { c: GameController }) {
             {roundOver && view.roundResult!.winner === me && <span className="winner-star">★</span>}
             {names[me]}
             {watching && c.bots[me] && <span className="tag tag-dim">bot</span>}
+            {watching && c.host && !c.bots[me] && <HostMenu host={c.host} slot={me} name={names[me]!} />}
             {myTurn && <span className="turn-dot" />}
           </span>
           <span className="status">{status}</span>
@@ -680,8 +686,8 @@ export function Game({ c }: { c: GameController }) {
           </span>
         </div>
         <div className="timer-track">
-          {myTurn && c.timerSeconds > 0 && c.turnRemainingMs !== null && (
-            <TimerBar key={turnKey} totalMs={c.timerSeconds * 1000} remainingMs={c.turnRemainingMs} />
+          {myTurn && c.turnTotalMs && c.turnRemainingMs !== null && (
+            <TimerBar key={turnKey} totalMs={c.turnTotalMs} remainingMs={c.turnRemainingMs} />
           )}
         </div>
         <div className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
@@ -799,6 +805,7 @@ function Seat({
   voice,
   onToggleVoice,
   clock,
+  hostMenu,
 }: {
   pos: SeatPos;
   name: string;
@@ -816,6 +823,8 @@ function Seat({
   onToggleVoice: () => void;
   /** Their turn clock, when the room has a timer. */
   clock: { key: string; totalMs: number; remainingMs: number } | null;
+  /** The host's ⋯ menu for this player. */
+  hostMenu: ReactNode;
 }) {
   const side = pos !== 'top';
   return (
@@ -845,6 +854,7 @@ function Seat({
         {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
         {voice && <SeatMic voice={voice} name={name} onToggle={onToggleVoice} />}
+        {hostMenu}
         {bot && <span className="tag tag-dim">bot</span>}
         {offline && <span className="tag tag-dim">offline</span>}
         {active && (
