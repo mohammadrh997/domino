@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TIMER_CHOICES, type Mode, type RoomView, type SeatView } from '@domino/engine';
+import { BOT_LEVELS, TIMER_CHOICES, type Mode, type RoomView, type SeatView } from '@domino/engine';
 import { SeatMic, VoiceButtons } from '../game/VoiceButtons';
 import type { RoomApi } from '../net/useRoom';
 import type { VoiceApi } from '../net/useVoice';
@@ -132,6 +132,7 @@ export function RoomLobby({
             <strong>{MODE_INFO[view.mode].title}</strong>
             <small>{MODE_INFO[view.mode].detail}</small>
             <small>Timer {view.timer ? `${view.timer}s` : 'off'}</small>
+            {empty > 0 && <small>{levelName(view.bots)} bots</small>}
           </div>
           {spots.map((spot, k) => tableSeat(view.seats[(me + k) % n]!, spot))}
         </div>
@@ -152,7 +153,7 @@ export function RoomLobby({
                     key={m}
                     type="button"
                     className={`choice ${view.mode === m ? 'on' : ''}`}
-                    onClick={() => run(room.settings(m, view.timer))}
+                    onClick={() => run(room.settings(m, view.timer, view.bots))}
                     aria-pressed={view.mode === m}
                   >
                     <strong>{MODE_INFO[m].title}</strong>
@@ -169,10 +170,26 @@ export function RoomLobby({
                     key={t}
                     type="button"
                     className={view.timer === t ? 'on' : ''}
-                    onClick={() => run(room.settings(view.mode, t))}
+                    onClick={() => run(room.settings(view.mode, t, view.bots))}
                     aria-pressed={view.timer === t}
                   >
                     {t === 0 ? 'Off' : `${t}s`}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="field">
+              <legend>Bots</legend>
+              <div className="segmented">
+                {BOT_LEVELS.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    className={view.bots === l ? 'on' : ''}
+                    onClick={() => run(room.settings(view.mode, view.timer, l))}
+                    aria-pressed={view.bots === l}
+                  >
+                    {levelName(l)}
                   </button>
                 ))}
               </div>
@@ -188,6 +205,8 @@ export function RoomLobby({
     </div>
   );
 }
+
+const levelName = (l: string) => l[0]!.toUpperCase() + l.slice(1);
 
 function ShareIcon() {
   return (

@@ -1,5 +1,6 @@
 import {
   applyAction,
+  BOT_LEVELS,
   botAction,
   canPass,
   cleanName,
@@ -11,6 +12,7 @@ import {
   startNextRound,
   TIMER_CHOICES,
   type Action,
+  type BotLevel,
   type GameState,
   type LogLine,
   type Mode,
@@ -60,6 +62,8 @@ export class RoomError extends Error {}
 export class Room {
   mode: Mode;
   timer: number;
+  /** How well the bots play. Hard unless the host picks otherwise. */
+  bots: BotLevel;
   hostId: string;
   seats: Seat[];
   game: GameState | null = null;
@@ -77,12 +81,13 @@ export class Room {
   constructor(
     readonly code: string,
     host: { playerId: string; name: string },
-    settings: { mode: Mode; timer: number },
+    settings: { mode: Mode; timer: number; bots?: BotLevel },
     private readonly onChange: (room: Room) => void = () => {},
     private readonly timing: RoomTiming = DEFAULT_TIMING,
   ) {
     this.mode = settings.mode;
     this.timer = validTimer(settings.timer);
+    this.bots = validBots(settings.bots, 'hard');
     this.hostId = host.playerId;
     this.seats = Array.from({ length: MODES[this.mode].players }, () => ({ ...EMPTY }));
     this.seats[0] = { kind: 'human', playerId: host.playerId, name: cleanName(host.name), connected: true };
@@ -191,7 +196,7 @@ export class Room {
     if (seat.voice) seat.voice = { ...seat.voice, session: ++voiceSessions };
   }
 
-  updateSettings(playerId: string, settings: { mode: Mode; timer: number }): void {
+  updateSettings(playerId: string, settings: { mode: Mode; timer: number; bots?: BotLevel }): void {
     this.requireHost(playerId);
     if (this.game) throw new RoomError('The game has started');
     if (!(settings.mode in MODES)) throw new RoomError('Unknown game');
@@ -215,6 +220,7 @@ export class Room {
     }
     this.mode = settings.mode;
     this.timer = validTimer(settings.timer);
+    this.bots = validBots(settings.bots, this.bots);
     this.changed();
   }
 
@@ -349,7 +355,7 @@ export class Room {
     const seat = this.seats[g.current]!;
 
     if (seat.kind === 'bot') {
-      const action = botAction(g);
+      const action = botAction(g, Math.random, this.bots);
       this.botTimer = setTimeout(
         () => this.safely(() => this.apply(action)),
         (action.type === 'draw' ? this.timing.botDrawMs : this.timing.botPlayMs) +
@@ -411,6 +417,7 @@ export class Room {
       code: this.code,
       mode: this.mode,
       timer: this.timer,
+      bots: this.bots,
       phase: g ? 'game' : 'lobby',
       you,
       isHost: this.hostId === playerId,
@@ -446,6 +453,11 @@ export class Room {
   }
 }
 
+
+/** A known bot level, or `fallback`. */
+function validBots(level: unknown, fallback: BotLevel): BotLevel {
+  return (BOT_LEVELS as unknown[]).includes(level) ? (level as BotLevel) : fallback;
+}
 
 function validTimer(t: number): number {
   return (TIMER_CHOICES as readonly number[]).includes(t) ? t : 30;

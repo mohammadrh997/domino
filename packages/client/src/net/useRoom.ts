@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import type { Ack, Action, ClientToServer, Mode, Reaction, RoomView, ServerToClient } from '@domino/engine';
+import type { Ack, Action, BotLevel, ClientToServer, Mode, Reaction, RoomView, ServerToClient } from '@domino/engine';
 
 type Client = Socket<ServerToClient, ClientToServer>;
 
@@ -96,7 +96,7 @@ export function useRoom() {
       setView(null);
     },
     seat: (seat: number) => call((s) => s.emitWithAck('room:seat', { seat })),
-    settings: (mode: Mode, timer: number) => call((s) => s.emitWithAck('room:settings', { mode, timer })),
+    settings: (mode: Mode, timer: number, bots: BotLevel) => call((s) => s.emitWithAck('room:settings', { mode, timer, bots })),
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),
     again: () => call((s) => s.emitWithAck('game:again')),

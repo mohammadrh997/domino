@@ -1,3 +1,4 @@
+import type { BotLevel } from './bot';
 import type { Action, Mode } from './types';
 import type { PlayerView } from './view';
 
@@ -70,6 +71,8 @@ export interface RoomView {
   mode: Mode;
   /** Seconds per turn, 0 = off. */
   timer: number;
+  /** How well the bots filling empty seats play. */
+  bots: BotLevel;
   phase: 'lobby' | 'game';
   /** Your seat, or null if you're not seated. */
   you: number | null;
@@ -87,11 +90,11 @@ export interface RoomView {
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface ClientToServer {
-  'room:create': (p: { name: string; mode: Mode; timer: number }, ack: (r: Ack<{ code: string }>) => void) => void;
+  'room:create': (p: { name: string; mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack<{ code: string }>) => void) => void;
   'room:join': (p: { code: string; name: string }, ack: (r: Ack<{ seat: number }>) => void) => void;
   'room:leave': () => void;
   'room:seat': (p: { seat: number }, ack: (r: Ack) => void) => void;
-  'room:settings': (p: { mode: Mode; timer: number }, ack: (r: Ack) => void) => void;
+  'room:settings': (p: { mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack) => void) => void;
   'room:start': (ack: (r: Ack) => void) => void;
   'room:lobby': (ack: (r: Ack) => void) => void;
   'game:action': (p: { action: Action }, ack: (r: Ack) => void) => void;

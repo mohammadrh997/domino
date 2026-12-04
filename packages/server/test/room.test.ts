@@ -23,6 +23,28 @@ function humanMove(room: Room, playerId: string) {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
+describe('bot level', () => {
+  it('is Hard by default; only the host changes it; unknown levels are ignored', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    expect(room.viewFor('friend-id-1').bots).toBe('hard');
+    expect(() => room.updateSettings('friend-id-1', { mode: 'block4', timer: 0, bots: 'easy' })).toThrow(/host/);
+    room.updateSettings('host-id-1', { mode: 'block4', timer: 0, bots: 'easy' });
+    expect(room.viewFor('friend-id-1').bots).toBe('easy');
+    room.updateSettings('host-id-1', { mode: 'block4', timer: 0, bots: 'genius' as never });
+    expect(room.bots).toBe('easy');
+    // An older page that doesn't send a level keeps the current one.
+    room.updateSettings('host-id-1', { mode: 'block4', timer: 30 });
+    expect(room.bots).toBe('easy');
+  });
+
+  it('the level chosen when the room is made is used', () => {
+    const room = new Room('WXYZ', { playerId: 'host-id-2', name: 'H' }, { mode: 'block4', timer: 0, bots: 'normal' }, () => {}, timing);
+    expect(room.bots).toBe('normal');
+    room.dispose();
+  });
+});
+
 describe('seats', () => {
   it('host gets seat 0, friends fill the next free seats', () => {
     const { room } = makeRoom();

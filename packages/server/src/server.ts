@@ -117,7 +117,7 @@ export function startServer(opts: ServerOptions = {}) {
       handle(ack, () => {
         leaveCurrentRoom(playerId);
         const code = newCode();
-        const r = new Room(code, { playerId, name: p.name }, { mode: p.mode, timer: p.timer }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        const r = new Room(code, { playerId, name: p.name }, { mode: p.mode, timer: p.timer, bots: p.bots }, broadcast, opts.timing ?? DEFAULT_TIMING);
         rooms.set(code, r);
         roomOfPlayer.set(playerId, code);
         broadcast(r);
