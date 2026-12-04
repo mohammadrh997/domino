@@ -66,7 +66,7 @@ function burst(ac: AudioContext, at: number, dur: number, freq: number, q: numbe
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(gain, at + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  src.connect(filter).connect(g).connect(ac.destination);
+  src.connect(filter).connect(g).connect(out(ac));
   src.start(at, Math.random() * 0.3);
   src.stop(at + dur + 0.02);
 }
@@ -81,22 +81,96 @@ function tone(ac: AudioContext, at: number, freq: number, dur: number, gain: num
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(gain, at + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  osc.connect(g).connect(ac.destination);
+  osc.connect(g).connect(out(ac));
   osc.start(at);
   osc.stop(at + dur + 0.02);
 }
 
 const vary = (x: number, amount = 0.08) => x * (1 + (Math.random() * 2 - 1) * amount);
 
+/** A sharp contact click: very short, high-passed noise. */
+function click(ac: AudioContext, at: number, gain: number, dur = 0.008) {
+  const src = ac.createBufferSource();
+  src.buffer = noise(ac);
+  const hp = ac.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 1800;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  src.connect(hp).connect(g).connect(out(ac));
+  src.start(at, Math.random() * 0.3);
+  src.stop(at + dur + 0.01);
+}
+
+/**
+ * The ring of a small hard tile: a few inharmonic partials that die away fast
+ * (modal synthesis, roughly how a struck bar of bone or resin sounds).
+ */
+function ring(ac: AudioContext, at: number, partials: [freq: number, decay: number, gain: number][]) {
+  for (const [freq, decay, gain] of partials) {
+    const osc = ac.createOscillator();
+    osc.frequency.value = freq;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(gain, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+    osc.connect(g).connect(out(ac));
+    osc.start(at);
+    osc.stop(at + decay + 0.01);
+  }
+}
+
+let master: { ac: AudioContext; node: AudioNode } | null = null;
+/** Everything goes through a gentle compressor so stacked clicks never distort. */
+function out(ac: AudioContext): AudioNode {
+  if (master?.ac !== ac) {
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    comp.connect(ac.destination);
+    master = { ac, node: comp };
+  }
+  return master.node;
+}
+
 export const sfx = {
-  /** A tile clacking down on the table. */
+  /**
+   * A tile slapped down on a wooden table: a crack, the tile's short bony ring, the table's
+   * low knock, then a smaller second clack as it bumps into the tile next to it.
+   */
   play() {
     const ac = audio();
     if (!ac) return;
+    const t = ac.currentTime + 0.005;
+    const pitch = vary(1, 0.06);
+    // The slap.
+    click(ac, t, 0.9, 0.006);
+    ring(ac, t, [
+      [2350 * pitch, 0.055, 0.2],
+      [3780 * pitch, 0.04, 0.13],
+      [5420 * pitch, 0.028, 0.08],
+      [7300 * pitch, 0.018, 0.04],
+    ]);
+    // The table under it.
+    tone(ac, t, vary(150), 0.09, 0.42, 'sine', 70);
+    burst(ac, t, 0.035, 700, 1.2, 0.18);
+    // Knocking against the neighbouring tile.
+    const t2 = t + vary(0.045, 0.3);
+    click(ac, t2, 0.35, 0.005);
+    ring(ac, t2, [
+      [2900 * pitch, 0.03, 0.09],
+      [4650 * pitch, 0.022, 0.05],
+    ]);
+  },
+  /** One soft tick while pips are being counted. */
+  count() {
+    const ac = audio();
+    if (!ac) return;
     const t = ac.currentTime;
-    burst(ac, t, 0.05, vary(2600), 1.4, 0.55);
-    burst(ac, t + 0.012, 0.04, vary(4200), 2, 0.25);
-    tone(ac, t, vary(190), 0.08, 0.35, 'triangle', 90);
+    click(ac, t, 0.18, 0.004);
+    ring(ac, t, [[vary(1900, 0.03), 0.03, 0.05]]);
   },
   /** Sliding a tile out of the boneyard. */
   draw() {

@@ -60,6 +60,7 @@ export function newGame(mode: Mode, rng: Rng = Math.random): GameState {
     lastPlayed: null,
     phase: 'playing',
     roundResult: null,
+    history: [],
     winningTeam: null,
   };
   return dealRound(base, null, rng);
@@ -306,7 +307,14 @@ function endRound(state: GameState, reason: 'domino' | 'blocked', actor: number)
     }
   }
 
-  return { ...state, scores, phase, roundResult: result, winningTeam };
+  const record = {
+    round: state.round,
+    reason: result.reason,
+    winner: result.winner,
+    winningTeam: result.winningTeam,
+    points: result.points,
+  };
+  return { ...state, scores, phase, roundResult: result, history: [...state.history, record], winningTeam };
 }
 
 function sumPips(state: GameState, pips: number[], include: (p: number) => boolean): number {

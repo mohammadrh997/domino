@@ -1,5 +1,5 @@
 import { canDraw, canPass, legalMoves, teamOf } from './game';
-import type { GameState, Mode, Move, Phase, PlacedTile, RoundResult, Tile } from './types';
+import type { GameState, Mode, Move, Phase, PlacedTile, RoundRecord, RoundResult, Tile } from './types';
 
 /** What one player is allowed to see. The server sends this, never the full state. */
 export interface PlayerView {
@@ -23,6 +23,8 @@ export interface PlayerView {
   roundResult: RoundResult | null;
   /** Everyone's hand, only once the round is over. */
   revealedHands: Tile[][] | null;
+  /** Score sheet: every finished round. */
+  history: RoundRecord[];
   winningTeam: number | null;
 }
 
@@ -47,6 +49,7 @@ export function playerView(state: GameState, player: number): PlayerView {
     canPass: canPass(state, player),
     roundResult: state.roundResult,
     revealedHands: over ? state.hands.map((h) => h.slice()) : null,
+    history: state.history.slice(),
     winningTeam: state.winningTeam,
   };
 }

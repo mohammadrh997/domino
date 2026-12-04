@@ -54,6 +54,17 @@ export interface RoundResult {
 
 export type Phase = 'playing' | 'roundOver' | 'gameOver';
 
+/** One line of the score sheet. */
+export interface RoundRecord {
+  round: number;
+  reason: 'domino' | 'blocked';
+  /** Player who won the round; null on a blocked tie. */
+  winner: number | null;
+  /** Side that scored; null when nobody scored. */
+  winningTeam: number | null;
+  points: number;
+}
+
 export interface GameState {
   mode: Mode;
   config: ModeConfig;
@@ -72,6 +83,8 @@ export interface GameState {
   lastPlayed: number | null;
   phase: Phase;
   roundResult: RoundResult | null;
+  /** Every finished round of this game, oldest first. */
+  history: RoundRecord[];
   /** Set when phase is 'gameOver'. */
   winningTeam: number | null;
 }

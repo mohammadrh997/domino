@@ -2,6 +2,10 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PlayerView } from '@domino/engine';
 import { buzz, isMuted, onMuteChange, setMuted, sfx } from '../sound';
 
+/** End of a round: tiles flip up, then each hand's pips count up for this long, then the lowest is marked. */
+export const REVEAL_PAUSE_MS = 450;
+export const COUNT_MS = 1300;
+
 export function useMuted(): [boolean, (m: boolean) => void] {
   const m = useSyncExternalStore(
     (fn) => {
@@ -40,6 +44,14 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
 
     if (p.phase === 'playing' && view.phase !== 'playing' && view.roundResult) {
       const r = view.roundResult;
+      // Soft ticks while the hands are counted, then the result.
+      const start = Date.now() + REVEAL_PAUSE_MS;
+      const ticker = setInterval(() => {
+        const t = Date.now();
+        if (t < start) return;
+        if (t > start + COUNT_MS) clearInterval(ticker);
+        else sfx.count();
+      }, 85);
       setTimeout(() => {
         if (view.phase === 'gameOver') {
           if (view.winningTeam === view.yourTeam) sfx.fanfare();
@@ -47,7 +59,7 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
         } else if (r.winningTeam === null) sfx.pass();
         else if (r.winningTeam === view.yourTeam) sfx.win();
         else sfx.lose();
-      }, 350);
+      }, REVEAL_PAUSE_MS + COUNT_MS + 150);
       return;
     }
 

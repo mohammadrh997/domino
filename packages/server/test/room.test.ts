@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { legalMoves, canDraw } from '@domino/engine';
 import { Room, type RoomTiming } from '../src/room';
 
-const timing: RoomTiming = { botPlayMs: 100, botDrawMs: 50, disconnectGraceMs: 5_000 };
+const timing: RoomTiming = { botPlayMs: 100, botDrawMs: 50, disconnectGraceMs: 5_000, autoPassMs: 300 };
 
 function makeRoom(mode: 'block4' | 'draw2' = 'block4', timer = 0) {
   const changes = vi.fn();
@@ -194,6 +194,24 @@ describe('playing', () => {
     vi.advanceTimersByTime(10_000);
     expect(room.game!.current).toBe(seat);
     expect(room.game!.line.length).toBe(line);
+  });
+
+  it('a player who cannot play passes on their own', () => {
+    const { room } = makeRoom('block4', 0);
+    room.start('host-id-1');
+    // Force a position where the host is stuck: ends 6 … 6 and no six in hand.
+    const g = room.game!;
+    room.game = {
+      ...g,
+      current: 0,
+      mustOpenWith: null,
+      line: [{ tile: [6, 6], left: 6, right: 6, player: 1, order: 0 }],
+      hands: [[[0, 0]], [[6, 1]], [[1, 1]], [[2, 2]]],
+    };
+    (room as unknown as { schedule(): void }).schedule();
+    vi.advanceTimersByTime(timing.autoPassMs);
+    expect(room.game!.current).toBe(1);
+    expect(room.log.at(-1)!.text).toBe('Host passed');
   });
 
   it('next round starts once every connected player is ready', () => {

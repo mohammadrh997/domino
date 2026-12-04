@@ -1,115 +1,163 @@
-import { handPips, type PlayerView } from '@domino/engine';
-import { TileSvg } from '../board/TileFace';
+import type { PlayerView } from '@domino/engine';
 import type { GameController } from './controller';
 
-interface Props {
+interface CardProps {
   view: PlayerView;
   names: string[];
   sideLabel: (side: number) => string;
   teams: boolean;
   c: GameController;
+  /** Docked over the bottom of the board on narrow screens instead of in the side column. */
+  compact?: boolean;
 }
 
-export function RoundOverlay({ view, names, sideLabel, teams, c }: Props) {
+/**
+ * The end-of-round result: who won and how many points, plus the next step.
+ * It sits beside the table, so everyone's revealed tiles stay in view.
+ */
+export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardProps) {
   const r = view.roundResult!;
   const gameOver = view.phase === 'gameOver';
-  const hands = view.revealedHands ?? [];
-  // Same rule as the engine: partners sit across, so seats 0 & 2 vs 1 & 3.
-  const sideOf = (p: number) => (teams ? p % 2 : p);
+  const weWon = r.winningTeam !== null && r.winningTeam === view.yourTeam;
+  const youWonGame = gameOver && view.winningTeam === view.yourTeam;
 
-  let headline: string;
-  if (r.reason === 'domino') headline = `${names[r.winner!]} played all their tiles!`;
-  else if (r.winner === null) headline = 'Blocked: a tie, so nobody scores';
-  else headline = `Blocked: ${names[r.winner]} has the lowest hand`;
+  let verdict: string;
+  if (r.winningTeam === null) verdict = 'Tie: nobody scores';
+  else if (weWon) verdict = teams ? 'Your team wins!' : 'You win!';
+  else verdict = teams ? 'Them win' : `${names[r.winner!]} wins`;
 
-  const youWon = gameOver && view.winningTeam === view.yourTeam;
-  const winnerLabel = gameOver ? sideLabel(view.winningTeam!) : '';
+  let why: string;
+  if (r.reason === 'domino') why = `${names[r.winner!]} went out`;
+  else if (r.winner === null) why = 'Blocked: lowest hands tied';
+  else why = `Blocked: ${names[r.winner]} had the lowest hand (${r.pips[r.winner]})`;
+
+  const tone = r.winningTeam === null ? 'tie' : weWon ? 'win' : 'lose';
 
   return (
-    <div className="overlay" role="dialog" aria-modal="true">
-      {youWon && <Confetti />}
-      <div className={`panel ${gameOver ? 'panel-final' : ''}`}>
+    <section className={`round-card round-card-${tone} ${compact ? 'round-card-compact' : ''}`} aria-live="polite">
+      {youWonGame && <Confetti />}
+      {gameOver ? (
+        <h2 className={`game-verdict ${youWonGame ? 'win' : 'lose'}`}>
+          {youWonGame
+            ? teams
+              ? 'Your team wins the game! 🎉'
+              : 'You win the game! 🎉'
+            : `${sideLabel(view.winningTeam!)} win${teams ? '' : 's'} the game`}
+        </h2>
+      ) : (
+        <span className="round-card-title">Round {view.round}</span>
+      )}
+      <div className="round-card-verdict">
+        <span className="verdict-text">{verdict}</span>
+        {r.winningTeam !== null && <span className="verdict-points">+{r.points}</span>}
+      </div>
+      <p className="round-card-why">{why}</p>
+
+      <div className="round-card-actions">
         {gameOver ? (
-          <h2 className={youWon ? 'win' : 'lose'}>
-            {youWon ? (teams ? 'Your team wins! 🎉' : 'You win! 🎉') : `${winnerLabel} win${teams ? '' : 's'} the game`}
-          </h2>
-        ) : (
-          <h2>Round {view.round} over</h2>
-        )}
-        <p className="headline">{headline}</p>
-        {r.winningTeam !== null && (
-          <p className="points">
-            +{r.points} for <strong>{sideLabel(r.winningTeam)}</strong>
-          </p>
-        )}
-
-        <ul className="reveal">
-          {hands.map((h, p) => {
-            const counted = r.winningTeam !== null && sideOf(p) !== r.winningTeam;
-            return (
-              <li key={p} className={p === r.winner ? 'reveal-winner' : ''}>
-                <span className="reveal-name">
-                  {names[p]}
-                  {teams && <small> · {sideLabel(sideOf(p))}</small>}
-                </span>
-                <span className="reveal-tiles">
-                  {h.length === 0 ? (
-                    <em>no tiles left</em>
-                  ) : (
-                    h.map((t) => <TileSvg key={`${t[0]}-${t[1]}`} top={t[0]} bottom={t[1]} className="mini-tile" />)
-                  )}
-                </span>
-                <span className={`reveal-pips ${counted ? 'counted' : ''}`}>{handPips(h)}</span>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="final-scores">
-          {[view.yourTeam, 1 - view.yourTeam].map((s) => (
-            <div key={s} className={`score ${s === view.yourTeam ? 'score-mine' : ''}`}>
-              <span className="score-name">{sideLabel(s)}</span>
-              <span className="score-value">{view.scores[s]}</span>
-            </div>
-          ))}
-          <div className="score-target">to {view.targetScore}</div>
-        </div>
-
-        <div className="panel-actions">
-          {gameOver ? (
-            c.end.onAgain ? (
-              <>
-                {c.end.onLobby && (
-                  <button className="btn" onClick={c.end.onLobby}>
-                    Back to room
-                  </button>
-                )}
-                <button className="btn btn-primary" onClick={c.end.onAgain}>
-                  Play again
+          c.end.onAgain ? (
+            <>
+              {c.end.onLobby && (
+                <button className="btn" onClick={c.end.onLobby}>
+                  Back to room
                 </button>
-              </>
-            ) : (
-              <p className="waiting">Waiting for {c.end.waitingForHost ?? 'the host'} to start again…</p>
-            )
-          ) : c.round.waiting ? (
-            <p className="waiting">
-              Waiting for {c.round.waitingFor.length ? c.round.waitingFor.join(', ') : 'everyone'}…
-            </p>
+              )}
+              <button className="btn btn-primary" onClick={c.end.onAgain}>
+                Play again
+              </button>
+            </>
           ) : (
-            <button className="btn btn-primary" onClick={c.round.onNext} autoFocus>
-              Next round
-            </button>
-          )}
-        </div>
+            <p className="waiting">Waiting for {c.end.waitingForHost ?? 'the host'} to start again…</p>
+          )
+        ) : c.round.waiting ? (
+          <p className="waiting">
+            Waiting for {c.round.waitingFor.length ? c.round.waitingFor.join(', ') : 'everyone'}…
+          </p>
+        ) : (
+          <button className="btn btn-primary" onClick={c.round.onNext} autoFocus>
+            Next round
+          </button>
+        )}
         {gameOver && (
-          <div className="panel-actions panel-actions-secondary">
-            <button className="link-btn" onClick={c.onQuit}>
-              {c.roomCode ? 'Leave room' : 'Menu'}
-            </button>
-          </div>
+          <button className="link-btn" onClick={c.onQuit}>
+            {c.roomCode ? 'Leave room' : 'Menu'}
+          </button>
         )}
       </div>
-    </div>
+    </section>
+  );
+}
+
+/** Points per round, in two columns, with the running totals underneath. */
+export function ScoreSheet({
+  view,
+  sideLabel,
+  onClose,
+}: {
+  view: PlayerView;
+  sideLabel: (side: number) => string;
+  onClose?: () => void;
+}) {
+  const sides = [view.yourTeam, 1 - view.yourTeam];
+  return (
+    <section className="score-sheet" aria-label="Score sheet">
+      <header className="score-sheet-head">
+        <h3>Score sheet</h3>
+        {onClose && (
+          <button className="icon-btn" onClick={onClose} aria-label="Close the score sheet">
+            ✕
+          </button>
+        )}
+      </header>
+      <table>
+        <thead>
+          <tr>
+            <th className="col-round">#</th>
+            {sides.map((s) => (
+              <th key={s} className={s === view.yourTeam ? 'mine' : ''}>
+                {sideLabel(s)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {view.history.length === 0 && (
+            <tr>
+              <td colSpan={3} className="empty">
+                No rounds yet
+              </td>
+            </tr>
+          )}
+          {view.history.map((h, i) => (
+            <tr key={h.round} className={i === view.history.length - 1 ? 'latest' : ''}>
+              <td className="col-round">{h.round}</td>
+              {h.winningTeam === null ? (
+                <td colSpan={2} className="tie">
+                  tie
+                </td>
+              ) : (
+                sides.map((s) => (
+                  <td key={s} className={h.winningTeam === s ? 'scored' : 'nil'}>
+                    {h.winningTeam === s ? h.points : '–'}
+                  </td>
+                ))
+              )}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td className="col-round">Total</td>
+            {sides.map((s) => (
+              <td key={s} className={s === view.yourTeam ? 'mine' : ''}>
+                {view.scores[s]}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
+      <p className="score-sheet-target">First to {view.targetScore}</p>
+    </section>
   );
 }
 

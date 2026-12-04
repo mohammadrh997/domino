@@ -28,9 +28,9 @@ export function TileDefs() {
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
       <defs>
         <radialGradient id="tile-face" cx="38%" cy="30%" r="85%">
-          <stop offset="0%" stopColor="#fffdf6" />
-          <stop offset="70%" stopColor="#f6f0e0" />
-          <stop offset="100%" stopColor="#e9dfc6" />
+          <stop offset="0%" stopColor="#fffaf0" />
+          <stop offset="65%" stopColor="#f4ecd8" />
+          <stop offset="100%" stopColor="#e2d4b2" />
         </radialGradient>
         <radialGradient id="tile-pip" cx="35%" cy="30%" r="75%">
           <stop offset="0%" stopColor="#4a4f4c" />

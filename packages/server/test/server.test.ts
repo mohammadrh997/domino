@@ -10,7 +10,7 @@ let url = '';
 const clients: Client[] = [];
 
 beforeAll(async () => {
-  server = startServer({ port: 0, timing: { botPlayMs: 10, botDrawMs: 5, disconnectGraceMs: 200 } });
+  server = startServer({ port: 0, timing: { botPlayMs: 10, botDrawMs: 5, disconnectGraceMs: 200, autoPassMs: 10 } });
   url = `http://localhost:${await server.ready}`;
 });
 

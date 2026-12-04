@@ -1,6 +1,7 @@
 import {
   applyAction,
   botAction,
+  canPass,
   cleanName,
   MODES,
   newGame,
@@ -20,12 +21,15 @@ export interface RoomTiming {
   botDrawMs: number;
   /** How long a disconnected player's turn waits before it's played for them. */
   disconnectGraceMs: number;
+  /** A player with nothing to play (and nothing to draw) passes on their own after this. */
+  autoPassMs: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
   botPlayMs: 900,
   botDrawMs: 350,
   disconnectGraceMs: 20_000,
+  autoPassMs: 1_100,
 };
 
 interface Seat {
@@ -297,6 +301,13 @@ export class Room {
         () => this.safely(() => this.apply(action)),
         action.type === 'draw' ? this.timing.botDrawMs : this.timing.botPlayMs,
       );
+      return;
+    }
+
+    // Nothing to play and nothing to draw: pass for them after a moment.
+    if (canPass(g, g.current)) {
+      const player = g.current;
+      this.botTimer = setTimeout(() => this.safely(() => this.apply({ type: 'pass', player })), this.timing.autoPassMs);
       return;
     }
 

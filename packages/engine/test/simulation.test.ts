@@ -74,3 +74,15 @@ describe('bots', () => {
     }
   });
 });
+
+describe('score sheet', () => {
+  it.each(['draw2', 'block4'] as Mode[])('%s: one line per round that adds up to the final score', (mode) => {
+    const s = playWholeGame(mode, 7);
+    expect(s.history).toHaveLength(s.round);
+    expect(s.history.map((r) => r.round)).toEqual(Array.from({ length: s.round }, (_, i) => i + 1));
+    for (const side of [0, 1]) {
+      const total = s.history.filter((r) => r.winningTeam === side).reduce((sum, r) => sum + r.points, 0);
+      expect(total).toBe(s.scores[side]);
+    }
+  });
+});

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { openEnds, otherPip, sameTile, tileKey, type End, type Tile } from '@domino/engine';
+import { handPips, openEnds, otherPip, sameTile, tileKey, type End, type Tile } from '@domino/engine';
 import { Board, type Ghost } from '../board/Board';
-import { TileBack, TileSvg } from '../board/TileFace';
+import { TileBack, TileFace, TileSvg } from '../board/TileFace';
 import { sfx } from '../sound';
 import type { GameController } from './controller';
-import { RoundOverlay } from './RoundOverlay';
-import { useGameSounds, useMuted } from './useGameSounds';
+import { RoundCard, ScoreSheet } from './RoundOverlay';
+import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
 
 interface Drag {
   key: string;
@@ -44,7 +44,49 @@ export function Game({ c }: { c: GameController }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean } | null>(null);
   const [muted, setMuted] = useMuted();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSheetOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheetOpen]);
+  const roundOver = view.phase !== 'playing' && view.roundResult !== null;
   useGameSounds(view, c.turnRemainingMs, c.timerSeconds);
+
+  // End of a round: hands flip up, pips count up, then the lowest hand is marked and the result shows.
+  const [counted, setCounted] = useState(false);
+  useEffect(() => {
+    setCounted(false);
+    if (!roundOver) return;
+    const t = setTimeout(() => setCounted(true), REVEAL_PAUSE_MS + COUNT_MS + 100);
+    return () => clearTimeout(t);
+  }, [roundOver, view.round]);
+  const marked = useMemo(() => {
+    const r = view.roundResult;
+    if (!roundOver || !r) return new Set<number>();
+    if (r.winner !== null) return new Set([r.winner]);
+    // A tie: mark every hand that shares the lowest count.
+    const low = Math.min(...r.pips);
+    return new Set(r.pips.flatMap((p, i) => (p === low ? [i] : [])));
+  }, [roundOver, view.roundResult]);
+
+  // Who just passed: a little "Pass" bubble by their seat for a moment.
+  const [passed, setPassed] = useState<{ seat: number; id: number } | null>(null);
+  const prevView = useRef(view);
+  useEffect(() => {
+    const p = prevView.current;
+    prevView.current = view;
+    if (p === view || p.round !== view.round || p.phase !== 'playing') return;
+    const played = view.line.length > p.line.length;
+    const drew = view.boneyardCount < p.boneyardCount;
+    if (!played && !drew && p.current !== view.current) {
+      const id = Date.now();
+      setPassed({ seat: p.current, id });
+      const t = setTimeout(() => setPassed((cur) => (cur?.id === id ? null : cur)), 1800);
+      return () => clearTimeout(t);
+    }
+  }, [view]);
 
   // Drop the selection whenever the turn moves on.
   useEffect(() => {
@@ -176,7 +218,7 @@ export function Game({ c }: { c: GameController }) {
   else if (drag) status = 'Drop it on a glowing spot';
   else if (selected) status = 'Tap a glowing spot to choose the end';
   else if (view.canDraw) status = 'No tile fits: draw from the boneyard';
-  else if (view.canPass) status = 'No tile fits: pass';
+  else if (view.canPass) status = 'No tile fits, so you pass…';
   else status = view.line.length === 0 ? 'Your turn: play any tile' : 'Your turn: tap or drag a tile';
 
   // Seats around the table. Play passes to the right: the player after you sits on your right.
@@ -190,12 +232,18 @@ export function Game({ c }: { c: GameController }) {
         ];
 
   return (
-    <div className={`game game-${players}p`}>
+    <div className={`game game-${players}p ${roundOver ? 'game-round-over' : ''}`}>
       <header className="topbar">
         <button className="link-btn" onClick={c.onQuit} aria-label="Leave the game">
           ← {c.roomCode ? 'Leave' : 'Menu'}
         </button>
-        <div className="scores">
+        <div
+          className="scores"
+          onClick={() => setSheetOpen((o) => !o)}
+          role="button"
+          title="Score sheet"
+          aria-label="Show the score sheet"
+        >
           {[view.yourTeam, 1 - view.yourTeam].map((side) => (
             <div key={side} className={`score ${side === view.yourTeam ? 'score-mine' : ''}`}>
               <span className="score-name">{sideLabel(side)}</span>
@@ -204,11 +252,22 @@ export function Game({ c }: { c: GameController }) {
               </span>
             </div>
           ))}
-          <div className="score-target">to {view.targetScore}</div>
+          <div className="score-target" title={`First side to ${view.targetScore} wins`}>
+            <span>first to</span>
+            <b>{view.targetScore}</b>
+          </div>
         </div>
         <div className="round-label">
           {c.roomCode && <span className="room-chip">{c.roomCode}</span>}
           <span className="round-text">Round {view.round}</span>
+          <button
+            className="icon-btn"
+            onClick={() => setSheetOpen((o) => !o)}
+            aria-label="Score sheet"
+            title="Score sheet"
+          >
+            <SheetIcon />
+          </button>
           <button
             className="icon-btn"
             onClick={() => setMuted(!muted)}
@@ -231,6 +290,9 @@ export function Game({ c }: { c: GameController }) {
             partner={teams && player % 2 === me % 2}
             offline={c.offline[player]!}
             bot={c.bots[player]!}
+            passId={passed?.seat === player ? passed.id : null}
+            revealed={view.revealedHands?.[player] ?? null}
+            winner={counted && marked.has(player)}
           />
         ))}
 
@@ -251,17 +313,29 @@ export function Game({ c }: { c: GameController }) {
               <span>{view.boneyardCount}</span>
             </div>
           )}
-          <ul className="log" aria-live="polite">
-            {c.log.slice(-3).map((e) => (
-              <li key={e.id}>{e.text}</li>
-            ))}
-          </ul>
+          {!roundOver && (
+            <ul className="log" aria-live="polite">
+              {c.log.slice(-3).map((e) => (
+                <li key={e.id}>{e.text}</li>
+              ))}
+            </ul>
+          )}
         </div>
       </main>
 
+      {sheetOpen && (
+        <div className="sheet-pop" onClick={() => setSheetOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <ScoreSheet view={view} sideLabel={sideLabel} onClose={() => setSheetOpen(false)} />
+          </div>
+        </div>
+      )}
+
       <footer className={`me ${myTurn ? 'me-active' : ''}`}>
+        {roundOver && counted && <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />}
         <div className="me-bar">
           <span className="me-name">
+            {roundOver && view.roundResult!.winner === me && <span className="winner-star">★</span>}
             {names[me]}
             {myTurn && <span className="turn-dot" />}
           </span>
@@ -272,10 +346,10 @@ export function Game({ c }: { c: GameController }) {
                 Draw
               </button>
             )}
-            {myTurn && view.canPass && (
-              <button className="btn btn-primary" onClick={() => c.act({ type: 'pass', player: me })}>
+            {passed?.seat === me && (
+              <span key={passed.id} className="pass-bubble pass-bubble-me">
                 Pass
-              </button>
+              </span>
             )}
           </span>
         </div>
@@ -309,6 +383,12 @@ export function Game({ c }: { c: GameController }) {
               </button>
             );
           })}
+          {roundOver && (
+            <span className={`hand-pips ${counted && marked.has(me) ? 'hand-pips-marked' : ''}`}>
+              {counted && marked.has(me) && <span className="winner-star">★</span>}
+              {hand.length === 0 ? 'out!' : <CountUp to={handPips(hand)} />}
+            </span>
+          )}
         </div>
       </footer>
 
@@ -318,9 +398,6 @@ export function Game({ c }: { c: GameController }) {
         </div>
       )}
 
-      {view.phase !== 'playing' && view.roundResult && (
-        <RoundOverlay view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} />
-      )}
     </div>
   );
 }
@@ -344,6 +421,9 @@ function Seat({
   partner,
   offline,
   bot,
+  passId,
+  revealed,
+  winner,
 }: {
   pos: SeatPos;
   name: string;
@@ -352,10 +432,30 @@ function Seat({
   partner: boolean;
   offline: boolean;
   bot: boolean;
+  passId: number | null;
+  /** Face-up tiles once the round is over. */
+  revealed: Tile[] | null;
+  winner: boolean;
 }) {
+  const side = pos !== 'top';
   return (
-    <div className={`seat seat-${pos} ${active ? 'seat-active' : ''} ${offline ? 'seat-offline' : ''}`}>
+    <div
+      className={[
+        'seat',
+        `seat-${pos}`,
+        active ? 'seat-active' : '',
+        offline ? 'seat-offline' : '',
+        revealed ? 'seat-revealed' : '',
+        winner ? 'seat-winner' : '',
+      ].join(' ')}
+    >
+      {passId !== null && (
+        <span key={passId} className="pass-bubble">
+          Pass
+        </span>
+      )}
       <div className="seat-label">
+        {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
         {partner && <span className="tag">partner</span>}
         {bot && <span className="tag tag-dim">bot</span>}
@@ -368,14 +468,45 @@ function Seat({
           </span>
         )}
       </div>
-      <div className="seat-tiles" aria-label={`${count} tiles`}>
-        {Array.from({ length: count }, (_, i) => (
-          <svg key={i} viewBox="-0.52 -1.02 1.04 2.04" className="back-tile">
-            <TileBack />
-          </svg>
-        ))}
-        <span className="seat-count">{count}</span>
-      </div>
+      {revealed ? (
+        <div className="seat-tiles seat-tiles-open" aria-label={`${revealed.length} tiles left`}>
+          {revealed.length === 0 && <span className="seat-out">out!</span>}
+          {revealed.map((t) =>
+            side ? (
+              <svg key={tileKey(t)} viewBox="-1.02 -0.52 2.04 1.04" className="open-tile open-tile-side">
+                <g transform={`rotate(${pos === 'left' ? -90 : 90})`}>
+                  <TileFace top={t[0]} bottom={t[1]} />
+                </g>
+              </svg>
+            ) : (
+              <TileSvg key={tileKey(t)} top={t[0]} bottom={t[1]} className="open-tile" />
+            ),
+          )}
+          {revealed.length > 0 && (
+            <span className="seat-count seat-pips">
+              <CountUp to={handPips(revealed)} />
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="seat-tiles" aria-label={`${count} tiles`}>
+          {/* Seats at the sides hold their tiles lying sideways, stacked in one column. */}
+          {Array.from({ length: count }, (_, i) =>
+            pos === 'top' ? (
+              <svg key={i} viewBox="-0.52 -1.02 1.04 2.04" className="back-tile">
+                <TileBack />
+              </svg>
+            ) : (
+              <svg key={i} viewBox="-1.02 -0.52 2.04 1.04" className="back-tile back-tile-side">
+                <g transform="rotate(90)">
+                  <TileBack />
+                </g>
+              </svg>
+            ),
+          )}
+          <span className="seat-count">{count}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -394,6 +525,32 @@ function SpeakerOff() {
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
       <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
       <path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A number that climbs from 0 to `to` after the tiles have flipped up. */
+function CountUp({ to }: { to: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const t0 = performance.now() + REVEAL_PAUSE_MS;
+    const step = (t: number) => {
+      const k = Math.min(1, Math.max(0, (t - t0) / COUNT_MS));
+      setN(Math.round(to * (1 - Math.pow(1 - k, 2))));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <span className="count-up">{n}</span>;
+}
+
+function SheetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+      <rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="2" fill="none" />
+      <path d="M8.5 8h7M8.5 12h7M8.5 16h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
