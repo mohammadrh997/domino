@@ -1,0 +1,12 @@
+# Render setup: one web service that builds the page and runs the game server.
+# Render reads this file when you create a "Blueprint" from the repository.
+services:
+  - type: web
+    name: domino
+    runtime: node
+    plan: free
+    # Dev tools (Vite, TypeScript, tsx) are needed to build and run, so include them.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
