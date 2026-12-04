@@ -4,6 +4,7 @@ import { Lobby } from './Lobby';
 import { LocalGame } from './game/LocalGame';
 import type { Settings } from './game/useLocalGame';
 import { useRoom } from './net/useRoom';
+import { useVoice } from './net/useVoice';
 import { OnlineGame } from './online/OnlineGame';
 import { RoomLobby } from './online/RoomLobby';
 
@@ -38,6 +39,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const room = useRoom();
+  // Voice lives here, beside the room, so it carries on between the room screen and the game.
+  const voice = useVoice(room.view, room.status);
   const rejoined = useRef(false);
 
   const save = useCallback((s: Settings) => {
@@ -74,6 +77,11 @@ export function App() {
 
   // Bounced out of a room: say why, and drop the stale code from the address bar.
   useEffect(() => {
+    if (voice.problem === 'denied') showError('The microphone is blocked. Allow it for this site in your browser settings to use voice chat.');
+    else if (voice.problem === 'no-mic') showError('No microphone found, so voice chat is off.');
+  }, [voice.problem, showError]);
+
+  useEffect(() => {
     if (!room.notice) return;
     showError(room.notice);
     setUrlCode(null);
@@ -109,9 +117,9 @@ export function App() {
     return (
       <>
         {room.view.phase === 'game' && room.view.game ? (
-          <OnlineGame room={api} view={room.view} onError={showError} />
+          <OnlineGame room={api} view={room.view} voice={voice} onError={showError} />
         ) : (
-          <RoomLobby room={api} view={room.view} onError={showError} />
+          <RoomLobby room={api} view={room.view} voice={voice} onError={showError} />
         )}
         {connection}
         {toast}

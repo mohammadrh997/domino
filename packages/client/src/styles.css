@@ -179,7 +179,9 @@ button {
   min-height: 100%;
   display: grid;
   place-items: center;
-  padding: 1.5rem 1rem;
+  /* Installed on a phone the page runs under the status bar and the home bar: keep clear of both. */
+  padding: calc(1.5rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    calc(1.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 /* A walnut board with a brass inlay line. */
@@ -347,6 +349,32 @@ button {
   gap: 0.5rem 0.8rem;
   margin: 0.9rem 0 0;
   font-size: 0.85rem;
+}
+/* Install the app: a quiet row under the practice line. */
+.install {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid rgba(216, 180, 106, 0.18);
+  text-align: center;
+}
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+}
+.install-steps {
+  margin: 0.6rem auto 0;
+  max-width: 20rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--cream-dim);
+}
+.install-steps strong {
+  color: var(--cream);
+}
+.inline-icon {
+  vertical-align: -0.2em;
 }
 .segmented-small button {
   padding: 0.2rem 0.6rem;
@@ -1342,24 +1370,33 @@ button {
   transform: translateY(-14px);
   filter: drop-shadow(0 0 0.35rem var(--brass-hi)) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5));
 }
-/* Any tile can be picked up to rearrange the hand. */
+/* Any tile can be picked up to rearrange the hand. While one is dragged over the hand, the tiles
+   in between slide sideways (--shift) to open its new spot; the slots themselves never move. */
 .hand-tile {
   cursor: grab;
-  transition: transform 0.15s, opacity 0.15s, filter 0.15s, margin 0.15s;
+  translate: var(--shift, 0px) 0;
+  transition:
+    transform 0.15s,
+    opacity 0.15s,
+    filter 0.15s,
+    translate 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.hand-tile.gap-before {
-  margin-left: 30px;
+/* Dropped into place: the new order lands exactly where the tiles already are, so no slide. */
+.hand-settling .hand-tile {
+  transition: none;
 }
-.hand-tile.gap-after {
-  margin-right: 30px;
-}
+/* The tile in your fingers leaves an empty spot, not a faded copy. */
 .hand-tile.lifted {
-  opacity: 0.2;
-  transform: translateY(0) !important;
+  opacity: 0;
+  transition: none;
+  transform: none !important;
 }
 
 .drag-tile {
   position: fixed;
+  left: 0;
+  top: 0;
+  will-change: translate;
   z-index: 20;
   width: 58px;
   pointer-events: none;
@@ -2028,6 +2065,127 @@ button {
   }
 }
 
+/* ---------- Voice chat ---------- */
+
+.voice-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+/* In the game: beside the reaction button, on the rail above your hand. */
+.voice-btns-game {
+  position: absolute;
+  right: 3.8rem;
+  top: -1.4rem;
+  z-index: 6;
+  flex-direction: row-reverse;
+}
+.voice-btns-lobby {
+  justify-content: center;
+  margin: 0.2rem 0 0.4rem;
+}
+.voice-btn {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--brass);
+  background: var(--grain), linear-gradient(180deg, var(--walnut-3), var(--walnut-1));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  color: var(--cream);
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.2s, color 0.2s, border-color 0.2s;
+}
+.voice-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+  border-color: var(--brass-hi);
+}
+.voice-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.voice-btn-wide {
+  width: auto;
+  display: inline-flex;
+  gap: 0.5rem;
+  padding: 0 1rem 0 0.85rem;
+  border-radius: 999px;
+  font-size: 1.1rem;
+}
+.voice-btn-wide span {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.voice-join {
+  color: var(--cream-dim);
+}
+.voice-on {
+  color: var(--ok);
+  border-color: rgba(143, 220, 156, 0.7);
+}
+.voice-on.speaking {
+  box-shadow:
+    0 0 0 3px rgba(143, 220, 156, 0.45),
+    0 0 16px rgba(143, 220, 156, 0.55),
+    0 4px 12px rgba(0, 0, 0, 0.5);
+}
+.voice-on.muted {
+  color: var(--danger);
+  border-color: rgba(255, 123, 107, 0.7);
+}
+.voice-leave {
+  width: 2.1rem;
+  height: 2.1rem;
+  font-size: 1.05rem;
+  color: #fff;
+  border-color: #8f2b22;
+  background: linear-gradient(180deg, #c2473a, #8f2b22);
+}
+
+/* The mic on a player's name plate: green while they talk, tap it to mute them for yourself. */
+.seat-mic {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: color 0.15s, box-shadow 0.15s;
+}
+.seat-mic.speaking {
+  color: var(--ok);
+  box-shadow: 0 0 0 2px rgba(143, 220, 156, 0.6);
+}
+.seat-mic.self-muted {
+  color: var(--danger);
+  opacity: 0.8;
+}
+.seat-mic.silenced {
+  color: var(--danger);
+  background: rgba(255, 123, 107, 0.18);
+}
+.seat-mic.connecting {
+  opacity: 0.45;
+  animation: voice-connecting 1.4s ease-in-out infinite;
+}
+@keyframes voice-connecting {
+  50% {
+    opacity: 0.9;
+  }
+}
+.seat-speaking .seat-label {
+  border-color: rgba(143, 220, 156, 0.85);
+  box-shadow: 0 0 12px rgba(143, 220, 156, 0.45);
+}
+
 /* ---------- Quick reactions ---------- */
 
 .react-btn {
@@ -2253,7 +2411,7 @@ button {
 }
 .seat-toasts {
   position: fixed;
-  top: 3.4rem;
+  top: calc(3.4rem + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
@@ -2514,6 +2672,21 @@ button {
     height: 2.1rem;
     top: -1.05rem;
     font-size: 1.05rem;
+  }
+  .voice-btns-game {
+    right: 3.2rem;
+    top: -1.05rem;
+    gap: 0.3rem;
+  }
+  .voice-btns-game .voice-btn {
+    width: 2.1rem;
+    height: 2.1rem;
+    font-size: 1rem;
+  }
+  .voice-btns-game .voice-leave {
+    width: 1.8rem;
+    height: 1.8rem;
+    font-size: 0.9rem;
   }
   .react-palette {
     bottom: calc(100% + 1.2rem);

@@ -28,6 +28,16 @@ export interface Reaction {
   id: number;
 }
 
+/** A player's voice chat, when they've turned it on. */
+export interface SeatVoice {
+  muted: boolean;
+  /**
+   * Changes each time they join voice or change seat. Voice connections are made per session,
+   * so a stale message from an earlier one is never mixed into a new connection.
+   */
+  session: number;
+}
+
 export interface SeatView {
   seat: number;
   name: string;
@@ -35,7 +45,20 @@ export interface SeatView {
   connected: boolean;
   isHost: boolean;
   isYou: boolean;
+  /** In voice chat, or null. */
+  voice: SeatVoice | null;
 }
+
+/**
+ * Setting up a voice connection between two players. The server only passes these along;
+ * the voice itself goes straight between the players' browsers.
+ */
+export type VoiceSignal =
+  | { kind: 'description'; type: 'offer' | 'answer'; sdp: string }
+  | { kind: 'candidate'; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } };
+
+/** Longest signal the server passes on (a description is a few KB). */
+export const VOICE_SIGNAL_MAX = 16_000;
 
 export interface LogLine {
   id: number;
@@ -75,6 +98,10 @@ export interface ClientToServer {
   'game:ready': () => void;
   'game:again': (ack: (r: Ack) => void) => void;
   'game:react': (p: { text: string }) => void;
+  /** Join or leave voice chat, or mute yourself. */
+  'voice:set': (p: { on: boolean; muted: boolean }) => void;
+  /** For the player in seat `to`, in their voice session `session`. */
+  'voice:signal': (p: { to: number; session: number; data: VoiceSignal }) => void;
 }
 
 export interface ServerToClient {
@@ -83,6 +110,8 @@ export interface ServerToClient {
   'room:gone': (p: { reason: string }) => void;
   /** Someone in the room sent a quick reaction. */
   'room:reaction': (r: Reaction) => void;
+  /** From the player in seat `from`, in their voice session `session`. */
+  'voice:signal': (p: { from: number; session: number; data: VoiceSignal }) => void;
 }
 
 export function normalizeCode(code: string): string {

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="felt" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="#1d6a4a"/><stop offset=".7" stop-color="#134d35"/><stop offset="1" stop-color="#0b3424"/></radialGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7a4d27"/><stop offset=".5" stop-color="#5b391e"/><stop offset="1" stop-color="#2b190d"/></linearGradient>
+    <radialGradient id="face" cx="38%" cy="30%" r="85%"><stop offset="0" stop-color="#fffaf0"/><stop offset=".65" stop-color="#f4ecd8"/><stop offset="1" stop-color="#dccca6"/></radialGradient>
+    <radialGradient id="pip" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#4a4f4c"/><stop offset="1" stop-color="#141716"/></radialGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#wood)"/>
+       <rect x="34" y="34" width="444" height="444" rx="90" fill="url(#felt)" stroke="#1a0f08" stroke-opacity=".5" stroke-width="4"/>
+  <g transform="translate(256 262) scale(118)">
+    <g transform="translate(-0.46 0.04) rotate(-16)">
+    <rect x="-0.5" y="-1" width="1" height="2" rx="0.13" fill="#000" opacity="0.35" transform="translate(0.05 0.07)"/>
+    <rect x="-0.48" y="-0.98" width="0.96" height="1.96" rx="0.12" fill="url(#face)" stroke="#b9a57c" stroke-width="0.02"/>
+    <line x1="-0.32" x2="0.32" y1="0" y2="0" stroke="#7d6c4c" stroke-width="0.035" stroke-linecap="round"/>
+    <circle r="0.05" fill="#c8a45a"/>
+    <circle cx="-0.25" cy="-0.75" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="-0.75" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="-0.5" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="-0.5" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="-0.25" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="-0.25" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="0.25" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="0.25" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="0.5" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="0.5" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="0.75" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="0.75" r="0.092" fill="url(#pip)"/></g>
+    <g transform="translate(0.5 -0.02) rotate(13)">
+    <rect x="-0.5" y="-1" width="1" height="2" rx="0.13" fill="#000" opacity="0.35" transform="translate(0.05 0.07)"/>
+    <rect x="-0.48" y="-0.98" width="0.96" height="1.96" rx="0.12" fill="url(#face)" stroke="#b9a57c" stroke-width="0.02"/>
+    <line x1="-0.32" x2="0.32" y1="0" y2="0" stroke="#7d6c4c" stroke-width="0.035" stroke-linecap="round"/>
+    <circle r="0.05" fill="#c8a45a"/>
+    <circle cx="-0.25" cy="-0.75" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="-0.75" r="0.092" fill="url(#pip)"/><circle cx="0" cy="-0.5" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="-0.25" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="-0.25" r="0.092" fill="url(#pip)"/><circle cx="-0.25" cy="0.25" r="0.092" fill="url(#pip)"/><circle cx="0" cy="0.5" r="0.092" fill="url(#pip)"/><circle cx="0.25" cy="0.75" r="0.092" fill="url(#pip)"/></g>
+  </g>
+</svg>

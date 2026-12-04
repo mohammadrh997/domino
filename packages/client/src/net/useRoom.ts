@@ -18,7 +18,7 @@ function playerId(): string {
 }
 
 let socket: Client | null = null;
-function getSocket(): Client {
+export function getSocket(): Client {
   if (!socket) {
     // Same origin by default (the Vite dev proxy, or the server hosting the built page).
     const url = import.meta.env.VITE_SERVER_URL || undefined;

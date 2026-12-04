@@ -83,6 +83,68 @@ describe('server over sockets', () => {
     expect(await got).toMatchObject({ seat: 0, text: '😂' });
   });
 
+  it('voice: everyone sees who is in voice and muted; setup messages reach only the player meant', async () => {
+    const a = client('voice-player-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'block4', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const b = client('voice-player-b');
+    await b.emitWithAck('room:join', { code, name: 'B' });
+    const c = client('voice-player-c');
+    await c.emitWithAck('room:join', { code, name: 'C' });
+
+    // Not in voice yet: a message to someone is refused, even if they are in voice.
+    const bInVoice = nextState(a, (v) => v.seats[1]!.voice !== null);
+    b.emit('voice:set', { on: true, muted: false });
+    const bSession = (await bInVoice).seats[1]!.voice!.session;
+    const offer = { kind: 'description', type: 'offer', sdp: 'v=0 fake' } as const;
+    let cGot = 0;
+    c.on('voice:signal', () => cGot++);
+    let bGot: { from: number; session: number }[] = [];
+    b.on('voice:signal', (m) => bGot.push(m));
+    a.emit('voice:signal', { to: 1, session: bSession, data: offer });
+
+    // A joins; B sees it with A's session, and A's message now goes through to B only.
+    const aInVoice = nextState(b, (v) => v.seats[0]!.voice !== null);
+    a.emit('voice:set', { on: true, muted: false });
+    const aSession = (await aInVoice).seats[0]!.voice!.session;
+    expect(aSession).not.toBe(bSession);
+    a.emit('voice:signal', { to: 1, session: bSession, data: offer });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(bGot).toEqual([{ from: 0, session: aSession, data: offer }]);
+    expect(cGot).toBe(0);
+
+    // A stale session, or a malformed message, is dropped.
+    bGot = [];
+    a.emit('voice:signal', { to: 1, session: bSession + 999, data: offer });
+    a.emit('voice:signal', { to: 1, session: bSession, data: { kind: 'description', type: 'hack', sdp: 1 } as never });
+    a.emit('voice:signal', { to: 1, session: bSession, data: { kind: 'description', type: 'offer', sdp: 'x'.repeat(20_000) } });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(bGot).toEqual([]);
+
+    // Muting keeps the session; dropping off takes you out of voice.
+    const aMuted = nextState(b, (v) => v.seats[0]!.voice?.muted === true);
+    a.emit('voice:set', { on: true, muted: true });
+    expect((await aMuted).seats[0]!.voice!.session).toBe(aSession);
+    const bGone = nextState(a, (v) => v.seats[1]!.voice === null);
+    b.disconnect();
+    await bGone;
+  });
+
+  it('voice: moving seats starts a new voice session', async () => {
+    const a = client('voice-move-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'block4', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const on = nextState(a, (v) => v.seats[0]!.voice !== null);
+    a.emit('voice:set', { on: true, muted: false });
+    const before = (await on).seats[0]!.voice!.session;
+    const moved = nextState(a, (v) => v.you === 2);
+    expect(await a.emitWithAck('room:seat', { seat: 2 })).toEqual({ ok: true });
+    const v = await moved;
+    expect(v.seats[2]!.voice!.session).not.toBe(before);
+    expect(v.seats[0]!.voice).toBeNull();
+    expect(code).toBeTruthy();
+  });
+
   it('a wrong code gives a clear error', async () => {
     const c = client('lost-player-1');
     const r = await c.emitWithAck('room:join', { code: 'ZZZZ', name: 'X' });

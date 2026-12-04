@@ -3,31 +3,63 @@ import { handPips, openEnds, otherPip, REACTIONS, sameTile, tileKey, type End, t
 import { Board, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
 import { buzz, sfx } from '../sound';
-import type { GameController } from './controller';
+import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
+import { SeatMic, VoiceButtons } from './VoiceButtons';
 
+/** A tile being dragged. Where the finger is lives in a ref, so moving doesn't redraw the screen. */
 interface Drag {
   key: string;
   tile: Tile;
-  x: number;
-  y: number;
   hot: End | null;
-  /** Over your own hand: the slot the tile would be moved to. */
+  /** Over your own hand: the spot the tile would be moved to (its index once moved). */
   insertAt: number | null;
 }
 
-/** If the point is over your hand, which slot it falls in (0 = before the first tile). */
-function handSlot(x: number, y: number, draggedKey: string): number | null {
+/** The hand as it was when a drag began. The slots don't move during the drag, so this stays true. */
+interface HandSnapshot {
+  box: DOMRect;
+  keys: string[];
+  /** Middle of each slot, left to right. */
+  centers: number[];
+  cy: number;
+}
+
+function snapshotHand(): HandSnapshot | null {
   const hand = document.querySelector('.hand');
-  const box = hand?.getBoundingClientRect();
-  if (!hand || !box || y < box.top - 30 || y > box.bottom + 10 || x < box.left || x > box.right) return null;
-  const others = [...hand.querySelectorAll<HTMLElement>('[data-tile]')].filter((el) => el.dataset.tile !== draggedKey);
-  const i = others.findIndex((el) => {
-    const r = el.getBoundingClientRect();
-    return x < r.left + r.width / 2;
+  if (!hand) return null;
+  const els = [...hand.querySelectorAll<HTMLElement>('[data-tile]')];
+  const rects = els.map((el) => el.getBoundingClientRect());
+  const box = hand.getBoundingClientRect();
+  return {
+    box,
+    keys: els.map((el) => el.dataset.tile!),
+    centers: rects.map((r) => r.left + r.width / 2),
+    cy: rects[0] ? rects[0].top + rects[0].height / 2 : box.top + box.height / 2,
+  };
+}
+
+/** If the point is over your hand, the index the dragged tile would take there. */
+function handSlot(snap: HandSnapshot, x: number, y: number, draggedKey: string): number | null {
+  const b = snap.box;
+  if (y < b.top - 30 || y > b.bottom + 10 || x < b.left - 10 || x > b.right + 10) return null;
+  let index = 0;
+  snap.keys.forEach((k, i) => {
+    if (k !== draggedKey && x > snap.centers[i]!) index++;
   });
-  return i === -1 ? others.length : i;
+  return index;
+}
+
+/**
+ * While a tile is dragged from slot `from` towards slot `to`, the tiles in between slide one slot
+ * over to make room. Returns how far (px) the tile in slot `i` slides.
+ */
+function shiftFor(snap: HandSnapshot, i: number, from: number, to: number): number {
+  const c = snap.centers;
+  if (to > from && i > from && i <= to) return c[i - 1]! - c[i]!;
+  if (to < from && i >= to && i < from) return c[i + 1]! - c[i]!;
+  return 0;
 }
 
 /** Which board end (if any) is under a screen point. */
@@ -93,6 +125,18 @@ export function Game({ c }: { c: GameController }) {
 
   const [drag, setDrag] = useState<Drag | null>(null);
   const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean } | null>(null);
+  // The finger's position and the floating tile are handled outside React: a move is one style change.
+  const pointer = useRef({ x: 0, y: 0 });
+  const dragEl = useRef<HTMLDivElement | null>(null);
+  const frame = useRef(0);
+  const slots = useRef<HandSnapshot | null>(null);
+  // Just dropped a tile into a new spot: the hand jumps to the new order without sliding again.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const id = requestAnimationFrame(() => setSettling(false));
+    return () => cancelAnimationFrame(id);
+  }, [settling]);
   const [muted, setMuted] = useMuted();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [snap, setSnap] = useState<SnapBack | null>(null);
@@ -195,12 +239,24 @@ export function Game({ c }: { c: GameController }) {
     }
   }, [view]);
 
-  // Drop the selection whenever the turn moves on.
+  // A new round (or a tile leaving your hand under your finger) ends any drag.
+  const handKeys = view.hand.map(tileKey).sort().join(',');
   useEffect(() => {
+    if (!press.current) return;
+    endDrag();
+  }, [view.round, handKeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When the turn moves on, drop a tapped selection. A drag carries on: others playing doesn't
+  // interrupt rearranging, and if it just became your turn the glowing spots appear under it.
+  useEffect(() => {
+    const p = press.current;
+    if (p?.dragging) {
+      setSelected(myTurn && movesFor(p.tile).length > 0 ? p.key : null);
+      setDrag((d) => d && { ...d, hot: null });
+      return;
+    }
     setSelected(null);
-    setDrag(null);
-    press.current = null;
-  }, [turnKey]);
+  }, [turnKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sideNames = teams ? ['Us', 'Them'] : [names[0]!, names[1]!];
   // In 4p "Us" is always your team.
@@ -289,69 +345,100 @@ export function Game({ c }: { c: GameController }) {
     window.addEventListener('pointercancel', cancel);
   }
 
+  /** Put the floating tile under the finger. */
+  function placeDragTile() {
+    const el = dragEl.current;
+    if (el) el.style.translate = `${pointer.current.x}px ${pointer.current.y}px`;
+  }
+
   function onPointerMove(e: PointerEvent) {
     const p = press.current;
     if (!p) return;
-    const playable = myTurn && movesFor(p.tile).length > 0;
+    pointer.current = { x: e.clientX, y: e.clientY };
     if (!p.dragging) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START_PX) return;
       p.dragging = true;
-      if (playable) setSelected(p.key); // shows where it can go
+      slots.current = snapshotHand();
+      if (myTurn && movesFor(p.tile).length > 0) setSelected(p.key); // shows where it can go
       sfx.pick();
+      setDrag({ key: p.key, tile: p.tile, hot: null, insertAt: null });
     }
-    const insertAt = handSlot(e.clientX, e.clientY, p.key);
-    setDrag({
-      key: p.key,
-      tile: p.tile,
-      x: e.clientX,
-      y: e.clientY,
-      hot: playable && insertAt === null ? dropTarget(e.clientX, e.clientY) : null,
-      insertAt,
-    });
+    placeDragTile();
+    // The rest (what's under the finger) once per frame, however often the screen reports moves.
+    if (!frame.current) frame.current = requestAnimationFrame(updateDrag);
+  }
+
+  function updateDrag() {
+    frame.current = 0;
+    const p = press.current;
+    if (!p?.dragging) return;
+    const { x, y } = pointer.current;
+    const insertAt = slots.current ? handSlot(slots.current, x, y, p.key) : null;
+    const hot = insertAt === null && myTurn && movesFor(p.tile).length > 0 ? dropTarget(x, y) : null;
+    // Only redraw when something visible changes: the glowing end or the gap in the hand.
+    setDrag((d) =>
+      d && d.key === p.key && d.hot === hot && d.insertAt === insertAt ? d : { key: p.key, tile: p.tile, hot, insertAt },
+    );
+  }
+
+  function endDrag() {
+    press.current = null;
+    slots.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    setDrag(null);
+  }
+
+  /** The floating tile glides from where it was let go to the middle of a slot. */
+  function glideTo(p: { key: string; tile: Tile }, from: { x: number; y: number }, x: number, y: number) {
+    const id = Date.now();
+    setSnap({ key: p.key, tile: p.tile, x, y, dx: from.x - x, dy: from.y - y, id });
+    setTimeout(() => setSnap((s) => (s?.id === id ? null : s)), 320);
   }
 
   function onPointerUp(e: PointerEvent) {
     const p = press.current;
-    press.current = null;
     if (!p) return;
     if (!p.dragging) {
+      press.current = null;
       onTapTile(p.tile);
       return;
     }
-    setDrag(null);
-    // Dropped back in your hand: move it to that spot.
-    const slot = handSlot(e.clientX, e.clientY, p.key);
-    if (slot !== null) {
+    const snapshot = slots.current;
+    endDrag();
+    const at = { x: e.clientX, y: e.clientY };
+
+    // Let go over your hand: the tile takes that spot.
+    const slot = snapshot ? handSlot(snapshot, at.x, at.y, p.key) : null;
+    if (snapshot && slot !== null) {
       const keys = hand.map(tileKey).filter((k) => k !== p.key);
       keys.splice(slot, 0, p.key);
       setOrder(keys);
+      setSettling(true);
       setSelected(null);
+      glideTo(p, at, snapshot.centers[slot]!, snapshot.cy);
       sfx.count();
       return;
     }
+
     const moves = myTurn ? movesFor(p.tile) : [];
-    const hot = dropTarget(e.clientX, e.clientY);
+    const hot = dropTarget(at.x, at.y);
     const end: End | null = hot && moves.some((m) => m.end === hot) ? hot : null;
     if (end) {
       c.act({ type: 'play', player: me, tile: p.tile, end });
       return;
     }
-    // Let go away from the board: the tile slides back into your hand.
+    // Let go somewhere else: the tile slides back to its place in your hand.
     setSelected(null);
-    const home = document.querySelector(`[data-tile="${p.key}"]`)?.getBoundingClientRect();
-    if (home) {
-      const x = home.left + home.width / 2;
-      const y = home.top + home.height / 2;
-      const id = Date.now();
-      setSnap({ key: p.key, tile: p.tile, x, y, dx: e.clientX - x, dy: e.clientY - y, id });
-      setTimeout(() => setSnap((s) => (s?.id === id ? null : s)), 320);
+    const home = snapshot?.keys.indexOf(p.key) ?? -1;
+    if (snapshot && home !== -1) {
+      glideTo(p, at, snapshot.centers[home]!, snapshot.cy);
       buzz(15);
     }
   }
 
   function onPointerCancel() {
-    press.current = null;
-    setDrag(null);
+    endDrag();
   }
 
   let status: string;
@@ -443,6 +530,8 @@ export function Game({ c }: { c: GameController }) {
             revealed={view.revealedHands?.[player] ?? null}
             winner={counted && marked.has(player)}
             reaction={bubbles[player] ?? null}
+            voice={c.voice?.seats[player] ?? null}
+            onToggleVoice={() => c.voice?.toggleSilence(player)}
             clock={
               view.phase === 'playing' && view.current === player && c.timerSeconds > 0 && c.turnRemainingMs !== null
                 ? { key: turnKey, totalMs: c.timerSeconds * 1000, remainingMs: c.turnRemainingMs }
@@ -499,6 +588,7 @@ export function Game({ c }: { c: GameController }) {
             {bubbles[me].text}
           </span>
         )}
+        {c.voice && <VoiceButtons v={c.voice} className="voice-btns-game" />}
         <button
           className={`react-btn ${paletteOpen ? 'open' : ''}`}
           onClick={() => setPaletteOpen((o) => !o)}
@@ -551,15 +641,15 @@ export function Game({ c }: { c: GameController }) {
             <TimerBar key={turnKey} totalMs={c.timerSeconds * 1000} remainingMs={c.turnRemainingMs} />
           )}
         </div>
-        <div className="hand">
+        <div className={`hand ${settling ? 'hand-settling' : ''}`}>
           {hand.map((t, i) => {
             const key = tileKey(t);
             const playable = myTurn && movesFor(t).length > 0;
-            // While a tile is dragged over the hand, open a gap where it would land.
-            const others = drag ? hand.filter((h) => tileKey(h) !== drag.key) : [];
-            const pos = others.findIndex((h) => tileKey(h) === key);
-            const gapBefore = drag?.insertAt != null && pos !== -1 && drag.insertAt === pos;
-            const gapAfter = drag?.insertAt != null && pos !== -1 && pos === others.length - 1 && drag.insertAt === others.length;
+            // While a tile is dragged over the hand, the tiles between its old and new spot slide over.
+            const snapshot = slots.current;
+            const from = drag && snapshot ? snapshot.keys.indexOf(drag.key) : -1;
+            const shift =
+              drag?.insertAt != null && snapshot && from !== -1 ? shiftFor(snapshot, i, from, drag.insertAt) : 0;
             return (
               <button
                 key={key}
@@ -569,11 +659,9 @@ export function Game({ c }: { c: GameController }) {
                   myTurn && !playable ? 'dim' : '',
                   selected === key ? 'selected' : '',
                   drag?.key === key || snap?.key === key ? 'lifted' : '',
-                  gapBefore ? 'gap-before' : '',
-                  gapAfter ? 'gap-after' : '',
                 ].join(' ')}
                 data-tile={key}
-                style={{ '--i': i } as CSSProperties}
+                style={{ '--i': i, '--shift': `${shift}px` } as CSSProperties}
                 // Mouse and touch go through the pointer handlers; keyboard "clicks" (detail 0) still work.
                 onClick={(e) => e.detail === 0 && onTapTile(t)}
                 onPointerDown={(e) => onPointerDown(e, t)}
@@ -606,7 +694,14 @@ export function Game({ c }: { c: GameController }) {
       )}
 
       {drag && (
-        <div className="drag-tile" style={{ left: drag.x, top: drag.y }} aria-hidden>
+        <div
+          className="drag-tile"
+          ref={(el) => {
+            dragEl.current = el;
+            placeDragTile();
+          }}
+          aria-hidden
+        >
           <TileSvg top={drag.tile[0]} bottom={drag.tile[1]} />
         </div>
       )}
@@ -649,6 +744,8 @@ function Seat({
   revealed,
   winner,
   reaction,
+  voice,
+  onToggleVoice,
   clock,
 }: {
   pos: SeatPos;
@@ -662,6 +759,9 @@ function Seat({
   revealed: Tile[] | null;
   winner: boolean;
   reaction: { text: string; id: number } | null;
+  /** Their voice chat, if they're in it. */
+  voice: SeatVoiceUi | null;
+  onToggleVoice: () => void;
   /** Their turn clock, when the room has a timer. */
   clock: { key: string; totalMs: number; remainingMs: number } | null;
 }) {
@@ -675,6 +775,7 @@ function Seat({
         offline ? 'seat-offline' : '',
         revealed ? 'seat-revealed' : '',
         winner ? 'seat-winner' : '',
+        voice?.speaking && !voice.silenced ? 'seat-speaking' : '',
       ].join(' ')}
     >
       {reaction && (
@@ -691,6 +792,7 @@ function Seat({
         {clock && <SeatClock key={clock.key} totalMs={clock.totalMs} remainingMs={clock.remainingMs} />}
         {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
+        {voice && <SeatMic voice={voice} name={name} onToggle={onToggleVoice} />}
         {bot && <span className="tag tag-dim">bot</span>}
         {offline && <span className="tag tag-dim">offline</span>}
         {active && (

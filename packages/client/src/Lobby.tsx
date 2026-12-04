@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BOT_LEVELS, normalizeCode, TIMER_CHOICES, type BotLevel, type Mode } from '@domino/engine';
 import type { Settings } from './game/useLocalGame';
 import { TileSvg } from './board/TileFace';
+import { useInstall } from './install';
 import { MODE_INFO } from './modes';
 import type { RoomStatus } from './net/useRoom';
 
@@ -161,7 +162,53 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
             ))}
           </div>
         </div>
+
+        <InstallApp />
       </div>
     </div>
+  );
+}
+
+/** Put the game on the home screen: Android gets the real prompt, iPhone gets the two steps. */
+function InstallApp() {
+  const option = useInstall();
+  const [showSteps, setShowSteps] = useState(false);
+  if (option.kind === 'none') return null;
+  return (
+    <div className="install">
+      {option.kind === 'prompt' ? (
+        <button className="btn install-btn" onClick={option.install}>
+          <InstallIcon /> Install the app
+        </button>
+      ) : (
+        <>
+          <button className="link-btn install-btn" onClick={() => setShowSteps((v) => !v)} aria-expanded={showSteps}>
+            <InstallIcon /> Add to your home screen
+          </button>
+          {showSteps && (
+            <p className="install-steps">
+              Tap <ShareIcon /> <strong>Share</strong> at the bottom of Safari, then <strong>Add to Home Screen</strong>.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function InstallIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M12 7v7m-3-3 3 3 3-3M10 18h4" />
+    </svg>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-label="the Share icon" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="inline-icon">
+      <path d="M12 3v12M8 7l4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8" />
+    </svg>
   );
 }

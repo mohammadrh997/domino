@@ -2,7 +2,15 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { Server, type Socket } from 'socket.io';
-import { normalizeCode, REACTIONS, type Ack, type ClientToServer, type ServerToClient } from '@domino/engine';
+import {
+  normalizeCode,
+  REACTIONS,
+  VOICE_SIGNAL_MAX,
+  type Ack,
+  type ClientToServer,
+  type ServerToClient,
+  type VoiceSignal,
+} from '@domino/engine';
 import { DEFAULT_TIMING, Room, RoomError, type RoomTiming } from './room';
 
 type IO = Server<ClientToServer, ServerToClient>;
@@ -160,6 +168,23 @@ export function startServer(opts: ServerOptions = {}) {
       }),
     );
 
+    socket.on('voice:set', (p) => handle(undefined, () => (room().setVoice(playerId, !!p?.on, !!p?.muted), {})));
+
+    // Setting up a voice connection: pass it to the one player it's for, stamped with who sent it.
+    // Both sides must be in voice, so nobody can push a connection on someone who hasn't joined.
+    socket.on('voice:signal', (p) =>
+      handle(undefined, () => {
+        if (!validSignal(p?.data)) throw new RoomError('Bad voice message');
+        const r = room();
+        const from = r.seatOf(playerId);
+        const mine = from === null ? null : r.seats[from]!.voice;
+        if (from === null || !mine) throw new RoomError('Turn on voice first');
+        const to = r.voicePeer(Number(p.to), Number(p.session));
+        if (to) socketOfPlayer.get(to)?.emit('voice:signal', { from, session: mine.session, data: p.data });
+        return {};
+      }),
+    );
+
     socket.on('disconnect', () => {
       if (socketOfPlayer.get(playerId) !== socket) return; // replaced by a newer tab
       socketOfPlayer.delete(playerId);
@@ -193,6 +218,19 @@ export function startServer(opts: ServerOptions = {}) {
   }
 
   return { http: http as HttpServer, io, rooms, ready, close };
+}
+
+/** The shape of a voice message, and not too big. The browsers check the rest. */
+function validSignal(d: unknown): d is VoiceSignal {
+  if (!d || typeof d !== 'object') return false;
+  const s = d as Record<string, unknown>;
+  if (JSON.stringify(d).length > VOICE_SIGNAL_MAX) return false;
+  if (s.kind === 'description') return (s.type === 'offer' || s.type === 'answer') && typeof s.sdp === 'string';
+  if (s.kind === 'candidate') {
+    const c = s.candidate as Record<string, unknown> | null;
+    return !!c && typeof c === 'object' && typeof c.candidate === 'string';
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

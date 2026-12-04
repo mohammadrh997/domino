@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { TIMER_CHOICES, type Mode, type RoomView, type SeatView } from '@domino/engine';
+import { SeatMic, VoiceButtons } from '../game/VoiceButtons';
 import type { RoomApi } from '../net/useRoom';
+import type { VoiceApi } from '../net/useVoice';
 import { MODE_INFO } from '../modes';
+import { voiceUi } from './voiceUi';
 
 export function inviteLink(code: string): string {
   const u = new URL(window.location.href);
@@ -11,7 +14,18 @@ export function inviteLink(code: string): string {
 }
 
 /** The room before the game: share the link, pick seats, host picks settings and starts. */
-export function RoomLobby({ room, view, onError }: { room: RoomApi; view: RoomView; onError: (e: string) => void }) {
+export function RoomLobby({
+  room,
+  view,
+  voice,
+  onError,
+}: {
+  room: RoomApi;
+  view: RoomView;
+  voice: VoiceApi;
+  onError: (e: string) => void;
+}) {
+  const v = voiceUi(voice, view);
   const [copied, setCopied] = useState(false);
   const link = inviteLink(view.code);
   const teams = view.mode === 'block4';
@@ -71,6 +85,9 @@ export function RoomLobby({ room, view, onError }: { room: RoomApi; view: RoomVi
             <span className="table-seat-name">
               <i className={`dot ${s.connected ? 'dot-on' : ''}`} title={s.connected ? 'Here' : 'Offline'} />
               {s.name}
+              {v.seats[s.seat] && (
+                <SeatMic voice={v.seats[s.seat]!} name={s.name} onToggle={() => v.toggleSilence(s.seat)} />
+              )}
             </span>
             <span className="table-seat-tags">
               {s.isYou && <span className="tag">you</span>}
@@ -118,6 +135,8 @@ export function RoomLobby({ room, view, onError }: { room: RoomApi; view: RoomVi
           </div>
           {spots.map((spot, k) => tableSeat(view.seats[(me + k) % n]!, spot))}
         </div>
+        <VoiceButtons v={v} labelled className="voice-btns-lobby" />
+
         <p className="hint">
           {empty > 0 ? `Bots fill ${empty === 1 ? 'the open seat' : `the ${empty} open seats`}. ` : 'Everyone is here! '}
           {teams && 'Partners sit across from each other.'}

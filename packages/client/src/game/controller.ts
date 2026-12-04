@@ -1,5 +1,32 @@
 import type { Action, LogLine, PlayerView, Reaction } from '@domino/engine';
 
+/** Another player's voice chat, as you see it. */
+export interface SeatVoiceUi {
+  /** They muted their own mic. */
+  muted: boolean;
+  speaking: boolean;
+  /** You muted them, for yourself. */
+  silenced: boolean;
+  /** Their voice is connected to you. */
+  linked: boolean;
+}
+
+/** Voice chat controls (online games only). */
+export interface VoiceUi {
+  supported: boolean;
+  joined: boolean;
+  joining: boolean;
+  muted: boolean;
+  /** You're talking right now. */
+  speaking: boolean;
+  /** Per seat; null if not in voice (and for your own seat). */
+  seats: (SeatVoiceUi | null)[];
+  join(): void;
+  leave(): void;
+  toggleMute(): void;
+  toggleSilence(seat: number): void;
+}
+
 /**
  * Everything the game screen needs, whether the game runs here (vs bots)
  * or on the server (with friends).
@@ -40,4 +67,5 @@ export interface GameController {
     onStartNow?: () => void;
   };
   onQuit(): void;
+  voice?: VoiceUi;
 }

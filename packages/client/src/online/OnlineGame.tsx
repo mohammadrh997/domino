@@ -3,9 +3,21 @@ import { predictPlay, type PlayerView, type RoomView, type SeatView } from '@dom
 import type { GameController } from '../game/controller';
 import { Game } from '../game/Game';
 import type { RoomApi } from '../net/useRoom';
+import type { VoiceApi } from '../net/useVoice';
+import { voiceUi } from './voiceUi';
 
 /** The game screen, driven by the server's view of the room. */
-export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomView; onError: (e: string) => void }) {
+export function OnlineGame({
+  room,
+  view,
+  voice,
+  onError,
+}: {
+  room: RoomApi;
+  view: RoomView;
+  voice: VoiceApi;
+  onError: (e: string) => void;
+}) {
   const serverGame = view.game!;
   // Your own move shows at once; the server's answer replaces it (or puts the tile back) a moment later.
   const [predicted, setPredicted] = useState<{ base: PlayerView; view: PlayerView } | null>(null);
@@ -60,6 +72,7 @@ export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomV
     onQuit: () => {
       if (confirm('Leave this game? A bot will play your tiles.')) room.leave();
     },
+    voice: voiceUi(voice, view),
   };
   return (
     <>

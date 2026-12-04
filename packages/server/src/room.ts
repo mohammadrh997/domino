@@ -15,6 +15,7 @@ import {
   type LogLine,
   type Mode,
   type RoomView,
+  type SeatVoice,
 } from '@domino/engine';
 
 export interface RoomTiming {
@@ -41,7 +42,12 @@ interface Seat {
   playerId: string | null;
   name: string;
   connected: boolean;
+  /** In voice chat (humans only). */
+  voice?: SeatVoice | null;
 }
+
+/** Voice sessions are numbered across all rooms; only "is it the same one" matters. */
+let voiceSessions = 0;
 
 const EMPTY: Seat = { kind: 'empty', playerId: null, name: '', connected: false };
 
@@ -144,6 +150,8 @@ export class Room {
     const i = this.seatOf(playerId);
     if (i === null) return;
     this.seats[i]!.connected = connected;
+    // Their voice connections died with the page; they turn it back on when they're back.
+    if (!connected) this.seats[i]!.voice = null;
     this.schedule();
     this.changed();
     if (!connected) this.maybeStartNextRound();
@@ -157,7 +165,30 @@ export class Room {
     if (this.seats[to]!.kind !== 'empty') throw new RoomError('That seat is taken');
     this.seats[to] = this.seats[from]!;
     this.seats[from] = { ...EMPTY };
+    this.renewVoice(this.seats[to]!); // others now reach them at a new seat
     this.changed();
+  }
+
+  // -------------------------------------------------------------------------
+  // Voice chat (the server only keeps who's in it; voice goes between the players)
+  // -------------------------------------------------------------------------
+
+  setVoice(playerId: string, on: boolean, muted: boolean): void {
+    const i = this.seatOf(playerId);
+    if (i === null) throw new RoomError('You are not seated');
+    const seat = this.seats[i]!;
+    seat.voice = on ? { muted: !!muted, session: seat.voice?.session ?? ++voiceSessions } : null;
+    this.changed();
+  }
+
+  /** The player in `seat` if they're in voice session `session` right now. */
+  voicePeer(seat: number, session: number): string | null {
+    const s = this.seats[seat];
+    return s?.kind === 'human' && s.playerId && s.voice?.session === session ? s.playerId : null;
+  }
+
+  private renewVoice(seat: Seat) {
+    if (seat.voice) seat.voice = { ...seat.voice, session: ++voiceSessions };
   }
 
   updateSettings(playerId: string, settings: { mode: Mode; timer: number }): void {
@@ -176,7 +207,10 @@ export class Room {
         if (i < size) next[i] = s;
         else leftovers.push(s);
       });
-      for (const s of leftovers) next[next.findIndex((n) => n.kind === 'empty')] = s;
+      for (const s of leftovers) {
+        next[next.findIndex((n) => n.kind === 'empty')] = s;
+        this.renewVoice(s);
+      }
       this.seats = next;
     }
     this.mode = settings.mode;
@@ -387,6 +421,7 @@ export class Room {
         connected: s.connected,
         isHost: s.kind === 'human' && s.playerId === this.hostId,
         isYou: i === you,
+        voice: s.kind === 'human' ? (s.voice ?? null) : null,
       })),
       // Only your own hand goes out: playerView hides everyone else's.
       game: g && you !== null ? playerView(g, you) : null,
