@@ -1,4 +1,5 @@
 import { canDraw, canPass, legalMoves, teamOf } from './game';
+import { otherPip, sameTile } from './tiles';
 import type { GameState, Mode, Move, Phase, PlacedTile, RoundRecord, RoundResult, Tile } from './types';
 
 /** What one player is allowed to see. The server sends this, never the full state. */
@@ -51,5 +52,39 @@ export function playerView(state: GameState, player: number): PlayerView {
     revealedHands: over ? state.hands.map((h) => h.slice()) : null,
     history: state.history.slice(),
     winningTeam: state.winningTeam,
+  };
+}
+
+/**
+ * How `view` will look once `player` plays `tile` on `end`, so the tile can move the moment it's tapped
+ * while the server confirms. Round endings are left to the server. Returns null if the move doesn't fit.
+ */
+export function predictPlay(view: PlayerView, tile: Tile, end: 'left' | 'right'): PlayerView | null {
+  const index = view.hand.findIndex((h) => sameTile(h, tile));
+  if (view.phase !== 'playing' || view.current !== view.you || index === -1) return null;
+  if (!view.legalMoves.some((m) => sameTile(m.tile, tile) && (m.end === end || view.line.length === 0))) return null;
+
+  const order = view.line.length;
+  let line: PlacedTile[];
+  if (order === 0) {
+    line = [{ tile, left: tile[0], right: tile[1], player: view.you, order }];
+  } else if (end === 'left') {
+    const pip = view.line[0]!.left;
+    line = [{ tile, left: otherPip(tile, pip), right: pip, player: view.you, order }, ...view.line];
+  } else {
+    const pip = view.line[order - 1]!.right;
+    line = [...view.line, { tile, left: pip, right: otherPip(tile, pip), player: view.you, order }];
+  }
+
+  return {
+    ...view,
+    hand: view.hand.filter((_, i) => i !== index),
+    handCounts: view.handCounts.map((n, p) => (p === view.you ? n - 1 : n)),
+    line,
+    current: (view.you + 1) % view.handCounts.length,
+    mustOpenWith: null,
+    legalMoves: [],
+    canDraw: false,
+    canPass: false,
   };
 }

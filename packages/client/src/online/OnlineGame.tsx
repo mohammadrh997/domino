@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RoomView, SeatView } from '@domino/engine';
+import { predictPlay, type PlayerView, type RoomView, type SeatView } from '@domino/engine';
 import type { GameController } from '../game/controller';
 import { Game } from '../game/Game';
 import type { RoomApi } from '../net/useRoom';
 
 /** The game screen, driven by the server's view of the room. */
 export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomView; onError: (e: string) => void }) {
-  const game = view.game!;
+  const serverGame = view.game!;
+  // Your own move shows at once; the server's answer replaces it (or puts the tile back) a moment later.
+  const [predicted, setPredicted] = useState<{ base: PlayerView; view: PlayerView } | null>(null);
+  const game = predicted?.base === serverGame ? predicted.view : serverGame;
   const names = view.seats.map((s) => s.name);
   const waitingFor = view.seats
     .filter((s) => s.kind === 'human' && s.connected && !view.ready.includes(s.seat))
@@ -24,8 +27,15 @@ export function OnlineGame({ room, view, onError }: { room: RoomApi; view: RoomV
     react: room.react,
     reaction: room.reaction,
     act: async (action) => {
+      if (action.type === 'play') {
+        const next = predictPlay(serverGame, action.tile, action.end);
+        if (next) setPredicted({ base: serverGame, view: next });
+      }
       const r = await room.act(action);
-      if (!r.ok) onError(r.error);
+      if (!r.ok) {
+        setPredicted(null);
+        onError(r.error);
+      }
     },
     round: {
       onNext: room.ready,
