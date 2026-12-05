@@ -216,8 +216,15 @@ function draw(state: GameState, player: number): GameState {
 
   const [drawn, ...boneyard] = state.boneyard;
   const hands = state.hands.map((h, p) => (p === player ? [...h, drawn!] : h));
+  // Everyone sees they had nothing for either open end. Once they play the tile that fits, the rest
+  // of their hand still has neither number. Earlier draws may have brought those numbers back, so
+  // this replaces what was known (a pass only comes once the boneyard is empty, after any draw).
+  const ends = openEnds(state.line);
+  const missing = state.missing.map((m, p) =>
+    p === player && ends ? [...new Set([ends.left, ends.right])].sort() : m,
+  );
   // Drawing keeps the turn: the player keeps drawing until they can play.
-  const next: GameState = { ...state, hands, boneyard };
+  const next: GameState = { ...state, hands, boneyard, missing };
 
   // Drawing the last tile can leave everyone stuck; the last tile played is what blocked it.
   if (isBlocked(next)) return endRound(next, 'blocked', state.lastPlayed ?? player);

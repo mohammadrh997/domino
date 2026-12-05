@@ -84,7 +84,7 @@ export interface GameState {
   phase: Phase;
   roundResult: RoundResult | null;
   /**
-   * Per player, the numbers they are known not to hold this round: when someone passes,
+   * Per player, the numbers they are known not to hold this round: when someone passes or draws,
    * everyone at the table sees they have nothing for either open end.
    */
   missing: number[][];

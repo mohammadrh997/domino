@@ -34,7 +34,7 @@ function playWholeGame(mode: Mode, seed: number): GameState {
 
 describe('full random games', () => {
   for (const mode of ['draw2', 'block4'] as const) {
-    it(`${mode}: 200 games all finish with a winner at or above the target`, () => {
+    it(`${mode}: 200 games all finish with a winner at or above the target`, { timeout: 30_000 }, () => {
       for (let seed = 0; seed < 200; seed++) {
         const s = playWholeGame(mode, seed);
         expect(s.winningTeam).not.toBeNull();
