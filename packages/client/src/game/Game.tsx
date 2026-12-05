@@ -886,13 +886,13 @@ function Seat({
         {hostMenu}
         {bot && <span className="tag tag-dim">bot</span>}
         {offline && <span className="tag tag-dim">offline</span>}
-        {active && (
-          <span className="thinking" aria-label="thinking">
-            <i />
-            <i />
-            <i />
-          </span>
-        )}
+        {/* Always there (just hidden off-turn), so the name plate doesn't widen on their turn and
+            nudge the whole table. */}
+        <span className={`thinking ${active ? '' : 'thinking-off'}`} aria-label={active ? 'thinking' : undefined}>
+          <i />
+          <i />
+          <i />
+        </span>
       </div>
       {revealed ? (
         <div className="seat-tiles seat-tiles-open" aria-label={`${revealed.length} tiles left`}>

@@ -1145,6 +1145,9 @@ button {
   display: inline-flex;
   gap: 2px;
 }
+.thinking-off {
+  visibility: hidden;
+}
 .thinking i {
   width: 4px;
   height: 4px;
@@ -1254,6 +1257,8 @@ button {
   top: auto;
   transform: none;
   display: inline-block;
+  /* Taller than the bar: let it overhang instead of growing the bar and squeezing the table. */
+  margin-block: -0.75rem;
   animation: pass-me 1.8s ease-out forwards;
 }
 .pass-bubble-me::after {
@@ -1372,9 +1377,10 @@ button {
 
 /* Your tiles sit in a shallow felt-lined groove. */
 .hand {
+  --hand-gap: 6px;
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: var(--hand-gap);
   padding: 12px 10px 8px;
   margin: 0 auto;
   max-width: 640px;
@@ -1385,7 +1391,9 @@ button {
     0 1px 0 rgba(255, 220, 170, 0.12);
 }
 .hand-tile {
-  flex: 0 1 54px;
+  /* No bigger than when you held seven: tiles growing as you play them would make the hand taller
+     and squeeze the table. */
+  flex: 0 1 min(54px, calc((100% - 6 * var(--hand-gap)) / 7));
   min-width: 0;
   padding: 0;
   border: none;
@@ -2714,7 +2722,7 @@ button {
     text-align: left;
   }
   .hand {
-    gap: 4px;
+    --hand-gap: 4px;
     padding: 10px 6px 6px;
   }
   .drag-tile {
@@ -2821,7 +2829,7 @@ button {
   }
   .hand {
     padding: 3px 6px 2px;
-    gap: 4px;
+    --hand-gap: 4px;
   }
   .hand-tile {
     flex-basis: 28px;

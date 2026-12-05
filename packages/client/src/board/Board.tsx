@@ -81,19 +81,59 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
     [ghosts, line, halfWidth],
   );
 
-  // Keep the zoom steady: show at least a row's width, grow only when the snake needs it.
-  const viewBox = useMemo(() => {
-    const b = boundsOf([...positions, ...ghostPositions.map((g) => g.pos)]);
+  // Hold the table still. The view stays centred on the first tile (the line grows evenly from it:
+  // a row each way, then up on one side and down on the other) and only ever zooms out, once the
+  // line or a spot you can play on would leave it. The furthest reach so far this round:
+  const reach = useRef({ x: 0, y: 0, tiles: 0, halfWidth });
+  const b = boundsOf([...positions, ...ghostPositions.map((g) => g.pos)]);
+  const prev = reach.current;
+  const fresh = line.length < prev.tiles || halfWidth !== prev.halfWidth; // a new round, or a new screen size
+  reach.current = {
+    x: Math.max(fresh ? 0 : prev.x, -b.x0, b.x1),
+    y: Math.max(fresh ? 0 : prev.y, -b.y0, b.y1),
+    tiles: line.length,
+    halfWidth,
+  };
+  const { x: reachX, y: reachY } = reach.current;
+  const target = useMemo(() => {
     const pad = 1;
-    let w = Math.max(2 * halfWidth + 4, b.x1 - b.x0 + 2 * pad);
-    let h = Math.max(w / aspect, b.y1 - b.y0 + 2 * pad);
+    let w = Math.max(2 * halfWidth + 4, 2 * (reachX + pad));
+    const h = Math.max(w / aspect, 2 * (reachY + pad));
     w = Math.max(w, h * aspect);
-    const cx = (b.x0 + b.x1) / 2;
-    const cy = (b.y0 + b.y1) / 2;
-    // Turned a quarter (rotate(90) takes (x, y) to (-y, x)), the box turns with it.
-    if (portrait) return `${-(cy + h / 2)} ${cx - w / 2} ${h} ${w}`;
-    return `${cx - w / 2} ${cy - h / 2} ${w} ${h}`;
-  }, [positions, ghostPositions, halfWidth, aspect, portrait]);
+    return w;
+  }, [halfWidth, aspect, reachX, reachY]);
+
+  // Zooming out glides instead of jumping. A new screen size or a new round just snaps.
+  const [width, setWidth] = useState(target);
+  const shown = useRef(target);
+  shown.current = width;
+  const shape = `${halfWidth}:${aspect}:${line.length === 0}`;
+  const lastShape = useRef(shape);
+  useEffect(() => {
+    const from = shown.current;
+    const snap = lastShape.current !== shape || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    lastShape.current = shape;
+    if (from === target) return;
+    if (snap) {
+      setWidth(target);
+      return;
+    }
+    let frame = 0;
+    const begin = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - begin) / 450);
+      setWidth(from + (target - from) * (1 - (1 - t) ** 3));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, shape]);
+
+  // On the render where the shape changes, use the new size straight away (no frame of the old one).
+  const w = lastShape.current !== shape ? target : width;
+  const h = w / aspect;
+  // Turned a quarter (rotate(90) takes (x, y) to (-y, x)), the box turns with it.
+  const viewBox = portrait ? `${-h / 2} ${-w / 2} ${h} ${w}` : `${-w / 2} ${-h / 2} ${w} ${h}`;
   const turn = portrait ? 'rotate(90)' : undefined;
 
   const newest = line.reduce((m, t) => Math.max(m, t.order), -1);
