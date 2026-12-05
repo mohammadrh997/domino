@@ -585,6 +585,7 @@ export function Game({ c }: { c: GameController }) {
             hotEnd={drag?.hot ?? null}
             me={me}
             players={players}
+            names={names.map((n, i) => (i === me && !watching ? 'You' : n))}
           />
           {view.mode === 'draw2' && (
             <div className="boneyard" title="Tiles left to draw">
@@ -687,7 +688,7 @@ export function Game({ c }: { c: GameController }) {
         </div>
         <div className="timer-track">
           {myTurn && c.turnTotalMs && c.turnRemainingMs !== null && (
-            <TimerBar key={turnKey} totalMs={c.turnTotalMs} remainingMs={c.turnRemainingMs} />
+            <TimerBar key={`${turnKey}:${c.turnTotalMs}`} totalMs={c.turnTotalMs} remainingMs={c.turnRemainingMs} />
           )}
         </div>
         <div className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
@@ -771,12 +772,40 @@ export function Game({ c }: { c: GameController }) {
 /** A brass ring around someone's name plate that drains as their turn clock runs down. */
 function SeatClock({ totalMs, remainingMs }: { totalMs: number; remainingMs: number }) {
   const [delay] = useState(() => -Math.max(0, totalMs - remainingMs));
+  // Sized to the name plate it sits on, measured once.
+  const ref = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const plate = ref.current?.parentElement;
+    if (!plate) return;
+    const measure = () => setSize({ w: plate.offsetWidth + 6, h: plate.offsetHeight + 6 });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(plate);
+    return () => ro.disconnect();
+  }, []);
+  // The outline's real length (straight sides plus the rounded corners), not pathLength,
+  // which some phone browsers ignore on a rect.
+  const R = 10;
+  const len = size ? 2 * (size.w - 3 + size.h - 3) - 8 * R + 2 * Math.PI * R : 0;
+  const timing = { animationDuration: `${totalMs}ms`, animationDelay: `${delay}ms`, '--len': `${len}` } as CSSProperties;
   return (
-    <span
-      className="seat-clock"
-      style={{ animationDuration: `${totalMs}ms`, animationDelay: `${delay}ms` }}
-      aria-hidden
-    />
+    <svg ref={ref} className="seat-clock" width={size?.w ?? 0} height={size?.h ?? 0} aria-hidden>
+      {size && (
+        <>
+          <rect x={1.5} y={1.5} width={size.w - 3} height={size.h - 3} rx={R} className="seat-clock-track" />
+          <rect
+            x={1.5}
+            y={1.5}
+            width={size.w - 3}
+            height={size.h - 3}
+            rx={R}
+            className="seat-clock-left"
+            style={timing}
+          />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -850,7 +879,7 @@ function Seat({
         </span>
       )}
       <div className="seat-label">
-        {clock && <SeatClock key={clock.key} totalMs={clock.totalMs} remainingMs={clock.remainingMs} />}
+        {clock && <SeatClock key={`${clock.key}:${clock.totalMs}`} totalMs={clock.totalMs} remainingMs={clock.remainingMs} />}
         {winner && <span className="winner-star">★</span>}
         <span className="seat-name">{name}</span>
         {voice && <SeatMic voice={voice} name={name} onToggle={onToggleVoice} />}

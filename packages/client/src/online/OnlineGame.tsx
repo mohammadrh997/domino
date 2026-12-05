@@ -22,7 +22,9 @@ export function OnlineGame({
   const serverGame = view.game!;
   // Your own move shows at once; the server's answer replaces it (or puts the tile back) a moment later.
   const [predicted, setPredicted] = useState<{ base: PlayerView; view: PlayerView } | null>(null);
-  const game = predicted?.base === serverGame ? predicted.view : serverGame;
+  // Keep showing your move until the server's game has moved on. Other updates (someone joining voice,
+  // a connection blip) come with a fresh copy of the same game and mustn't undo the move on screen.
+  const game = predicted && sameMoment(predicted.base, serverGame) ? predicted.view : serverGame;
   const names = view.seats.map((s) => s.name);
   // Watchers don't vote on the next round or a rematch: they just wait with everyone.
   const waiting = view.watching || (view.you !== null && view.ready.includes(view.you));
@@ -91,6 +93,18 @@ export function OnlineGame({
       <Game c={c} />
       <SeatToasts seats={view.seats} />
     </>
+  );
+}
+
+/** The same point in the game: nobody has moved since. */
+function sameMoment(a: PlayerView, b: PlayerView): boolean {
+  return (
+    a.round === b.round &&
+    a.phase === b.phase &&
+    a.current === b.current &&
+    a.line.length === b.line.length &&
+    a.boneyardCount === b.boneyardCount &&
+    a.hand.length === b.hand.length
   );
 }
 

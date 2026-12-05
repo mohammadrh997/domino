@@ -30,7 +30,7 @@ function touching(a: TilePosition, b: TilePosition): boolean {
 describe('board layout', () => {
   const all = [...lines(150, 'block4'), ...lines(150, 'draw2')];
 
-  for (const halfWidth of [3, 4, 6, 9]) {
+  for (const halfWidth of [3, 4, 6, 8, 9, 10]) {
     it(`no two tiles overlap (half width ${halfWidth})`, () => {
       for (const line of all) {
         const pos = layoutLine(line, halfWidth);

@@ -400,7 +400,7 @@ describe('running out of time', () => {
     expect(after).toEqual([30_000]);
   });
 
-  it('coming back online gives a normal clock again', () => {
+  it('coming back online keeps the seat; only playing brings the full clock back', () => {
     const { room } = makeRoom('draw2', 30);
     room.join('friend-id-1', 'Sam');
     room.start('host-id-1');
@@ -408,8 +408,47 @@ describe('running out of time', () => {
     const clocks: number[] = [];
     playOn(room, () => clocks.length >= 2, clocks);
     room.setConnected('friend-id-1', true);
-    playOn(room, () => clocks.length >= 3, clocks);
-    expect(clocks.at(-1)).toBe(30_000);
+    playOn(room, () => clocks.length >= 4, clocks);
+    expect(clocks.slice(2)).toEqual([15_000, 15_000]);
+    expect(room.seats[1]!.kind).toBe('human'); // online: never replaced
+  });
+
+  it('dropping off and coming back during your turn never adds time', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    playOn(room, () => room.game!.phase === 'playing' && room.game!.current === 1, []);
+    vi.advanceTimersByTime(25_000);
+    room.setConnected('friend-id-1', false);
+    room.setConnected('friend-id-1', true);
+    expect(room.viewFor('host-id-1').turnRemainingMs).toBe(5_000);
+    // Offline near the end: still the turn's own deadline, not a fresh grace period.
+    room.setConnected('friend-id-1', false);
+    expect(room.viewFor('host-id-1').turnRemainingMs).toBe(5_000);
+    // Someone else dropping off doesn't touch Sam's clock either.
+    room.setConnected('host-id-1', false);
+    expect(room.viewFor('friend-id-1').turnRemainingMs).toBe(5_000);
+  });
+
+  it("taking over a bot's seat on its turn gives you a full clock", () => {
+    const { room } = makeRoom('block4', 30);
+    room.start('host-id-1');
+    for (let i = 0; i < 20 && room.seats[room.game!.current]!.kind !== 'bot'; i++) humanMove(room, 'host-id-1');
+    const botSeat = room.game!.current;
+    room.join('watcher-id-1', 'Wes');
+    vi.advanceTimersByTime(Math.min(timing.botPlayMs, timing.botDrawMs) - 10);
+    room.moveSeat('watcher-id-1', botSeat);
+    expect(room.viewFor('watcher-id-1').turnRemainingMs).toBe(30_000);
+  });
+
+  it('going offline early on: the grace period counts from when you dropped', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    playOn(room, () => room.game!.phase === 'playing' && room.game!.current === 1, []);
+    vi.advanceTimersByTime(2_000);
+    room.setConnected('friend-id-1', false);
+    expect(room.viewFor('host-id-1')).toMatchObject({ turnRemainingMs: timing.disconnectGraceMs, turnTotalMs: timing.disconnectGraceMs });
   });
 });
 
@@ -437,6 +476,41 @@ describe('host controls', () => {
     expect(room.game!.hands[1]!.length).toBeGreaterThan(0);
     expect(room.kick('host-id-1', 4)).toBe('watcher-id-1');
     expect(room.watchers).toHaveLength(0);
+  });
+
+  it("a removed player's page can't put them back by itself; typing the code can", () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.setConnected('friend-id-1', false);
+    room.kick('host-id-1', 1);
+    expect(() => room.join('friend-id-1', 'Sam', true)).toThrow(/removed/);
+    expect(room.seats[1]!.kind).toBe('empty');
+    expect(room.join('friend-id-1', 'Sam')).toBe(1);
+    // Back in for real: dropping off and reconnecting works again.
+    expect(room.join('friend-id-1', 'Sam', true)).toBe(1);
+  });
+
+  it('someone muted by the host who becomes host is unmuted', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.hostMute('host-id-1', 1, true);
+    room.leave('host-id-1');
+    expect(room.hostId).toBe('friend-id-1');
+    room.setVoice('friend-id-1', true, false);
+    expect(room.voiceOf('friend-id-1')!.muted).toBe(false);
+  });
+
+  it('leaving and coming back does not undo the host mute', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.hostMute('host-id-1', 1, true);
+    room.leave('friend-id-1');
+    room.join('friend-id-1', 'Sam');
+    room.setVoice('friend-id-1', true, false);
+    expect(room.viewFor('host-id-1').seats[1]).toMatchObject({ hostMuted: true, voice: { muted: true } });
+    room.kick('host-id-1', 1);
+    room.join('friend-id-1', 'Sam');
+    expect(room.viewFor('host-id-1').seats[1]!.hostMuted).toBe(true);
   });
 
   it('the host can mute someone; they stay muted until the host lets them talk', () => {

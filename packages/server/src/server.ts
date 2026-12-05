@@ -128,7 +128,7 @@ export function startServer(opts: ServerOptions = {}) {
         const r = rooms.get(code);
         if (!r) throw new RoomError(`No room with code ${code || '?'}`);
         if (roomOfPlayer.get(playerId) !== code) leaveCurrentRoom(playerId);
-        const seat = r.join(playerId, p.name ?? '');
+        const seat = r.join(playerId, p.name ?? '', !!p.rejoin);
         roomOfPlayer.set(playerId, code);
         return { seat };
       }),

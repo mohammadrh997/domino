@@ -7,6 +7,7 @@ import {
   MAX_WATCHERS,
   MODES,
   newGame,
+  REMOVED_ERROR,
   pickBotNames,
   playerView,
   resolveTimeout,
@@ -49,8 +50,6 @@ interface Seat {
   connected: boolean;
   /** In voice chat (humans only). */
   voice?: SeatVoice | null;
-  /** The host muted them. */
-  hostMuted?: boolean;
 }
 
 /** Someone in the room who's watching instead of playing. */
@@ -61,7 +60,6 @@ interface Watcher {
   /** Fixed while they watch: WATCHER_SLOT_BASE and up. */
   slot: number;
   voice?: SeatVoice | null;
-  hostMuted?: boolean;
 }
 
 /** Voice sessions are numbered across all rooms; only "is it the same one" matters. */
@@ -98,6 +96,12 @@ export class Room {
   private disposed = false;
   /** Turns in a row each seat let the clock run out on. */
   private strikes = new Map<number, number>();
+  /** Players the host muted. Kept by player, so leaving and coming back doesn't undo it. */
+  private hostMuted = new Set<string>();
+  /** Players the host removed: their page doesn't put them back in on its own. */
+  private removed = new Set<string>();
+  /** The turn the clock belongs to: when it began, and when its player dropped off (if they did). */
+  private clock: { player: number; start: number; offlineSince: number | null } | null = null;
 
   constructor(
     readonly code: string,
@@ -149,7 +153,12 @@ export class Room {
    * get an open seat, or (table full, or a game already running) you watch. Returns your seat,
    * or null when watching.
    */
-  join(playerId: string, name: string): number | null {
+  join(playerId: string, name: string, rejoin = false): number | null {
+    // A page reconnecting by itself doesn't bring back someone the host removed; typing the code does.
+    if (this.removed.has(playerId)) {
+      if (rejoin) throw new RoomError(REMOVED_ERROR);
+      this.removed.delete(playerId);
+    }
     const existing = this.seatOf(playerId);
     if (existing !== null) {
       const seat = this.seats[existing]!;
@@ -215,7 +224,9 @@ export class Room {
   private passHost(leaving: string): void {
     if (this.hostId !== leaving) return;
     const next = this.humans()[0]?.playerId ?? this.watchers[0]?.playerId;
-    if (next) this.hostId = next;
+    if (!next) return;
+    this.hostId = next;
+    this.hostMuted.delete(next); // nobody could unmute the host
   }
 
   setConnected(playerId: string, connected: boolean): void {
@@ -229,7 +240,6 @@ export class Room {
     const i = this.seatOf(playerId);
     if (i === null) return;
     this.seats[i]!.connected = connected;
-    if (connected) this.strikes.delete(i); // back: a normal clock again
     // Their voice connections died with the page; they turn it back on when they're back.
     if (!connected) this.seats[i]!.voice = null;
     this.schedule();
@@ -254,14 +264,13 @@ export class Room {
         name: watcher.name,
         connected: watcher.connected,
         voice: watcher.voice ?? null,
-        hostMuted: watcher.hostMuted,
       };
       this.strikes.delete(to);
       this.renewVoice(seat); // others now reach them at a seat
       this.seats[to] = seat;
       if (this.game) {
         this.addLog(`${seat.name} took over a bot's seat`);
-        this.schedule(); // it may have been that bot's turn
+        this.schedule(true); // it may have been that bot's turn: a full clock from now
       }
       this.changed();
       return;
@@ -289,7 +298,6 @@ export class Room {
       name: seat.name,
       connected: seat.connected,
       voice: seat.voice ?? null,
-      hostMuted: seat.hostMuted,
     });
     this.renewVoice(watcher);
     this.vacate(i);
@@ -313,6 +321,7 @@ export class Room {
       this.vacate(slot);
       if (this.game) this.addLog(`The host removed ${m.name}; a bot is playing their tiles`);
     }
+    this.removed.add(m.playerId);
     this.changed();
     this.maybeStartNextRound();
     return m.playerId;
@@ -324,8 +333,9 @@ export class Room {
     const m = this.memberAt(Number(slot));
     if (!m?.playerId) throw new RoomError('Nobody is there');
     if (m.playerId === hostId) throw new RoomError('Use your own mute button');
-    m.hostMuted = !!muted;
-    if (m.hostMuted && m.voice) m.voice = { ...m.voice, muted: true };
+    if (muted) this.hostMuted.add(m.playerId);
+    else this.hostMuted.delete(m.playerId);
+    if (muted && m.voice) m.voice = { ...m.voice, muted: true };
     this.changed();
   }
 
@@ -335,7 +345,7 @@ export class Room {
     const playerId = seat.playerId!;
     let watching = true;
     try {
-      this.addWatcher({ playerId, name: seat.name, connected: false, voice: null, hostMuted: seat.hostMuted });
+      this.addWatcher({ playerId, name: seat.name, connected: false, voice: null });
     } catch {
       watching = false; // no room to watch: they're out
     }
@@ -366,7 +376,7 @@ export class Room {
     const slot = this.slotOf(playerId);
     const m = slot === null ? null : this.memberAt(slot);
     if (!m) throw new RoomError('You are not in this room');
-    m.voice = on ? { muted: !!muted || !!m.hostMuted, session: m.voice?.session ?? ++voiceSessions } : null;
+    m.voice = on ? { muted: !!muted || this.hostMuted.has(m.playerId!), session: m.voice?.session ?? ++voiceSessions } : null;
     this.changed();
   }
 
@@ -474,7 +484,7 @@ export class Room {
     this.strikes.clear();
     this.log = [];
     this.addLog(`Game on! ${this.seats[this.game.current]!.name} starts`);
-    this.schedule();
+    this.schedule(true);
     this.changed();
   }
 
@@ -491,7 +501,7 @@ export class Room {
     this.game = startNextRound(this.game);
     this.ready.clear();
     this.addLog(`Round ${this.game.round}: ${this.seats[this.game.current]!.name} starts`);
-    this.schedule();
+    this.schedule(true);
     this.changed();
   }
 
@@ -505,7 +515,7 @@ export class Room {
     }
     this.game = after;
     this.describe(before, after, action.player, auto);
-    this.schedule();
+    this.schedule(true);
     this.changed();
   }
 
@@ -539,13 +549,26 @@ export class Room {
   // Bots and clocks
   // -------------------------------------------------------------------------
 
-  /** Set up whatever should happen next on its own: a bot move, or the turn clock. */
-  private schedule(): void {
+  /**
+   * Set up whatever should happen next on its own: a bot move, or the turn clock.
+   * `newTurn` after a move or a deal. Otherwise (someone dropped off, came back, changed seat)
+   * the turn's clock carries on where it was: refreshing the page never buys more time.
+   */
+  private schedule(newTurn = false): void {
     this.clearTimers();
     this.turnDeadline = this.turnTotal = null;
     const g = this.game;
-    if (this.disposed || !g || g.phase !== 'playing') return;
+    if (this.disposed || !g || g.phase !== 'playing') {
+      this.clock = null;
+      return;
+    }
     const seat = this.seats[g.current]!;
+    const now = Date.now();
+    if (newTurn || this.clock?.player !== g.current || seat.kind !== 'human') {
+      this.clock = { player: g.current, start: now, offlineSince: null };
+    }
+    const clock = this.clock!;
+    if (seat.kind === 'human') clock.offlineSince = seat.connected ? null : (clock.offlineSince ?? now);
 
     if (seat.kind === 'bot') {
       const action = botAction(g, Math.random, this.bots);
@@ -564,18 +587,18 @@ export class Room {
       return;
     }
 
-    // A human's turn: the turn clock, or (if they've dropped) a grace period.
-    const limits: number[] = [];
-    if (this.timer > 0) limits.push(this.timer * 1000);
-    if (!seat.connected) limits.push(this.timing.disconnectGraceMs);
+    // A human's turn: the turn clock from the start of the turn, or (if they've dropped) a grace
+    // period from when they dropped, whichever ends first. Ran out of time twice in a row: half of it.
+    const factor = (this.strikes.get(g.current) ?? 0) >= 2 ? 0.5 : 1;
+    const limits: { start: number; ms: number }[] = [];
+    if (this.timer > 0) limits.push({ start: clock.start, ms: Math.round(this.timer * 1000 * factor) });
+    if (clock.offlineSince !== null) limits.push({ start: clock.offlineSince, ms: Math.round(this.timing.disconnectGraceMs * factor) });
     if (limits.length === 0) return;
-    let ms = Math.min(...limits);
-    // Ran out of time twice in a row: half the clock from now on, until they play.
-    if ((this.strikes.get(g.current) ?? 0) >= 2) ms = Math.round(ms / 2);
-    this.turnDeadline = Date.now() + ms;
-    this.turnTotal = ms;
+    const first = limits.reduce((a, b) => (b.start + b.ms < a.start + a.ms ? b : a));
+    this.turnDeadline = first.start + first.ms;
+    this.turnTotal = first.ms;
     const player = g.current;
-    this.turnTimer = setTimeout(() => this.safely(() => this.timeUp(player)), ms);
+    this.turnTimer = setTimeout(() => this.safely(() => this.timeUp(player)), Math.max(0, this.turnDeadline - now));
   }
 
   /** A turn clock ran out: play for them, or after the third time offline, hand the seat to a bot. */
@@ -638,7 +661,7 @@ export class Room {
         isHost: s.kind === 'human' && s.playerId === this.hostId,
         isYou: i === you,
         voice: s.kind === 'human' ? (s.voice ?? null) : null,
-        hostMuted: s.kind === 'human' && !!s.hostMuted,
+        hostMuted: s.kind === 'human' && this.hostMuted.has(s.playerId!),
       })),
       watchers: this.watchers.map((w) => ({
         slot: w.slot,
@@ -647,7 +670,7 @@ export class Room {
         isHost: w.playerId === this.hostId,
         isYou: w.playerId === playerId,
         voice: w.voice ?? null,
-        hostMuted: !!w.hostMuted,
+        hostMuted: this.hostMuted.has(w.playerId),
       })),
       // Only your own hand goes out: playerView hides everyone else's. Watchers see no hands.
       game: !g ? null : you !== null ? playerView(g, you) : watching ? spectatorView(g) : null,

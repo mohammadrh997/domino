@@ -20,6 +20,8 @@ export const REACTIONS = [
   'Oops!',
   'انت زمال ؟',
   'الله بالخير',
+  'لك عااااش',
+  'لاعب جيس حب',
 ] as const;
 
 export interface Reaction {
@@ -111,12 +113,16 @@ export interface RoomView {
   log: LogLine[];
 }
 
+/** The error a removed player's page gets when it tries to come back in by itself. */
+export const REMOVED_ERROR = 'The host removed you from this room';
+
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface ClientToServer {
   'room:create': (p: { name: string; mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack<{ code: string }>) => void) => void;
   /** Join a room: an open seat if there is one, otherwise you watch. `seat` is null when watching. */
-  'room:join': (p: { code: string; name: string }, ack: (r: Ack<{ seat: number | null }>) => void) => void;
+  /** `rejoin`: the page coming back by itself after a dropped connection, not the player typing the code. */
+  'room:join': (p: { code: string; name: string; rejoin?: boolean }, ack: (r: Ack<{ seat: number | null }>) => void) => void;
   'room:leave': () => void;
   /** Move to an open seat, or sit down from watching (mid-game: take over a bot). */
   'room:seat': (p: { seat: number }, ack: (r: Ack) => void) => void;

@@ -40,7 +40,11 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
       buzz(12);
     }
     if (drew > 0 && !played) sfx.draw();
-    if (!played && drew <= 0 && p.current !== view.current && p.phase === 'playing') sfx.pass();
+    // A pass: the turn moved on with no new tile and no draw. Not when the round just ended
+    // (your own last tile shows before the server's answer, so the turn can look like it moved).
+    const passed =
+      !played && drew <= 0 && p.current !== view.current && p.phase === 'playing' && view.phase === 'playing' && view.line.length >= p.line.length;
+    if (passed) sfx.pass();
 
     if (p.phase === 'playing' && view.phase !== 'playing' && view.roundResult) {
       const r = view.roundResult;

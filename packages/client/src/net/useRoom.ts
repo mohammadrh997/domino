@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import type { Ack, Action, BotLevel, ClientToServer, Mode, Reaction, RoomView, ServerToClient } from '@domino/engine';
+import { REMOVED_ERROR, type Ack, type Action, type BotLevel, type ClientToServer, type Mode, type Reaction, type RoomView, type ServerToClient } from '@domino/engine';
 
 type Client = Socket<ServerToClient, ClientToServer>;
 
@@ -52,11 +52,15 @@ export function useRoom() {
       if (!v) return;
       const name = v.seats.find((x) => x.isYou)?.name ?? v.watchers.find((w) => w.isYou)?.name ?? '';
       s.timeout(8000)
-        .emitWithAck('room:join', { code: v.code, name })
+        .emitWithAck('room:join', { code: v.code, name, rejoin: true })
         .then((r) => {
           if (!r.ok) {
             setView(null);
-            setNotice(`${r.error}. The game ended (the server may have restarted).`);
+            setNotice(
+              r.error === REMOVED_ERROR
+                ? 'The host removed you from the room. You can join again with the code.'
+                : `${r.error}. The game ended (the server may have restarted).`,
+            );
           }
         })
         .catch(() => {});

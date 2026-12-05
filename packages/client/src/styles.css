@@ -31,6 +31,9 @@
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .18' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .08  0 0 0 0 .04  0 0 0 0 .01  0 0 0 .55 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --felt-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
+  /* A faint lattice of eight-pointed stars, stitched into the felt. */
+  --felt-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23f1d79a' stroke-opacity='.1' stroke-width='1'%3E%3Crect x='20' y='20' width='24' height='24'/%3E%3Crect x='20' y='20' width='24' height='24' transform='rotate(45 32 32)'/%3E%3Cpath d='M0 32H15M49 32H64M32 0V15M32 49V64'/%3E%3C/g%3E%3C/svg%3E");
+
   font-family: var(--sans);
   color: var(--cream);
   -webkit-tap-highlight-color: transparent;
@@ -49,12 +52,21 @@ body,
 
 /* The room around the table: dark, warm, lit from above. */
 body {
+  background: var(--walnut-0);
+  overscroll-behavior: none;
+}
+/* The room's backdrop stays put while the page scrolls. It's its own fixed layer, painted once:
+   a fixed background on the body itself would be repainted on every scroll step on phones. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(ellipse 80% 60% at 50% 35%, rgba(255, 196, 120, 0.06), transparent 70%),
     var(--grain),
     linear-gradient(180deg, var(--walnut-1), var(--walnut-0));
-  background-attachment: fixed;
-  overscroll-behavior: none;
 }
 
 button {
@@ -690,6 +702,8 @@ button {
   height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  /* Never wider than the screen, however long the names or the row of tiles. */
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -809,8 +823,10 @@ button {
   /* The felt… */
   background:
     radial-gradient(ellipse at 50% 40%, rgba(255, 230, 170, 0.04), transparent 60%),
+    var(--felt-stars),
     var(--felt-weave),
     radial-gradient(ellipse at 50% 45%, var(--felt-1), var(--felt-2) 60%, var(--felt-3));
+  background-position: center;
   /* …inside a wooden rim with a brass line. */
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.6),
@@ -819,6 +835,15 @@ button {
     0 0 0 12px var(--walnut-3),
     0 0 0 13px #1a0f08,
     0 18px 40px rgba(0, 0, 0, 0.55);
+}
+/* A thin brass inlay line around the playing area. */
+.board-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(216, 180, 106, 0.2);
+  pointer-events: none;
 }
 .board {
   position: absolute;
@@ -829,6 +854,11 @@ button {
   height: 100%;
   display: block;
   filter: drop-shadow(0 0.1rem 0.06rem rgba(0, 0, 0, 0.35)) drop-shadow(0 0.35rem 0.5rem rgba(0, 0, 0, 0.3));
+}
+.board-svg.board-ghosts {
+  position: absolute;
+  inset: 0;
+  filter: none;
 }
 .board-empty {
   position: absolute;
@@ -845,19 +875,55 @@ button {
 .tile-new {
   transform-box: fill-box;
   transform-origin: center;
-  animation: slide-in 0.42s cubic-bezier(0.2, 0.75, 0.25, 1.1);
+  /* Slides in from the side of the table its player sits on, in plain sight. */
+  animation: slide-in 0.65s cubic-bezier(0.2, 0.7, 0.25, 1.05);
 }
 @keyframes slide-in {
   from {
-    opacity: 0;
+    opacity: 0.35;
     transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.15) rotate(8deg);
   }
-  60% {
+  35% {
     opacity: 1;
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+/* Who played the last tile: a small name tag on their side of it, until the next tile. */
+.last-tag {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(20, 12, 6, 0.82);
+  border: 1px solid rgba(241, 215, 154, 0.6);
+  color: var(--brass-hi);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: tag-in 0.3s ease-out 0.45s backwards;
+}
+.last-tag-top {
+  transform: translate(-50%, -100%);
+}
+.last-tag-bottom {
+  transform: translate(-50%, 0);
+}
+.last-tag-left {
+  transform: translate(-100%, -50%);
+}
+.last-tag-right {
+  transform: translate(0, -50%);
+}
+@keyframes tag-in {
+  from {
+    opacity: 0;
   }
 }
 .last-ring {
@@ -973,45 +1039,50 @@ button {
   padding: 0.15rem 0.55rem;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-/* Turn clock: a ring around the name plate that drains clockwise and turns red near the end. */
-@property --clock {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 100%;
-}
+/* Turn clock: a line around the name plate that drains clockwise and turns red near the end.
+   Drawn as one SVG outline, so each frame only redraws that thin line. */
 .seat-label {
   position: relative;
 }
 .seat-clock {
   position: absolute;
-  inset: -4px;
-  border-radius: 11px;
-  padding: 3px;
+  /* 3px outside the plate's 1px border */
+  left: -4px;
+  top: -4px;
+  overflow: visible;
   pointer-events: none;
-  background: conic-gradient(var(--clock-color, var(--brass-hi)) var(--clock), rgba(0, 0, 0, 0.25) 0);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation-name: clock-drain;
-  animation-timing-function: linear;
+}
+.seat-clock-track {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.25);
+  stroke-width: 3;
+}
+.seat-clock-left {
+  fill: none;
+  stroke: var(--brass-hi);
+  stroke-width: 3;
+  stroke-dasharray: var(--len) var(--len);
+  animation-name: clock-drain, clock-late;
+  animation-timing-function: linear, step-end;
   animation-fill-mode: both;
 }
 @keyframes clock-drain {
   from {
-    --clock: 100%;
-    --clock-color: var(--brass-hi);
-  }
-  70% {
-    --clock-color: var(--brass-hi);
-  }
-  71% {
-    --clock-color: #f07a5f;
+    stroke-dashoffset: 0;
   }
   to {
-    --clock: 0%;
-    --clock-color: #f07a5f;
+    stroke-dashoffset: var(--len);
+  }
+}
+@keyframes clock-late {
+  0% {
+    stroke: var(--brass-hi);
+  }
+  70% {
+    stroke: #f07a5f;
+  }
+  100% {
+    stroke: #f07a5f;
   }
 }
 .seat-active .seat-label {
@@ -1267,22 +1338,34 @@ button {
   overflow: hidden;
   margin: 0.25rem 0 0.5rem;
 }
+/* Shrinks with a transform (no layout work), and changes colour in two steps. */
 .timer-fill {
   height: 100%;
-  animation-name: countdown;
-  animation-timing-function: linear;
+  transform-origin: left center;
+  will-change: transform;
+  animation-name: countdown, countdown-color;
+  animation-timing-function: linear, step-end;
   animation-fill-mode: forwards;
 }
 @keyframes countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes countdown-color {
   0% {
-    width: 100%;
     background: var(--ok);
   }
   65% {
     background: var(--brass);
   }
+  85% {
+    background: var(--danger);
+  }
   100% {
-    width: 0%;
     background: var(--danger);
   }
 }
@@ -1308,8 +1391,10 @@ button {
   border: none;
   background: none;
   border-radius: 8px;
-  transition: transform 0.15s, opacity 0.15s, filter 0.15s;
+  transition: transform 0.15s, opacity 0.15s;
   filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.5));
+  /* Its own layer: the shadow is drawn once, and lifting or sliding just moves the layer. */
+  will-change: transform, translate;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1352,7 +1437,6 @@ button {
   transition:
     transform 0.15s,
     opacity 0.15s,
-    filter 0.15s,
     translate 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 /* Dropped into place: the new order lands exactly where the tiles already are, so no slide. */
@@ -1390,8 +1474,8 @@ button {
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(10, 5, 2, 0.62);
-  backdrop-filter: blur(4px);
+  /* No blur: blurring the whole table is one of the costliest things a phone can draw. */
+  background: rgba(10, 5, 2, 0.7);
   animation: fade 0.25s ease-out;
   z-index: 10;
 }
@@ -2534,6 +2618,27 @@ button {
   }
   .topbar {
     padding: 0.4rem 0.6rem;
+    /* Leave, scores, code + buttons: the scores give way so the buttons always fit on screen. */
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.4rem;
+  }
+  .topbar .scores {
+    min-width: 0;
+    justify-self: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .topbar .score {
+    min-width: 0;
+  }
+  .topbar .score-name {
+    max-width: 5em;
+  }
+  .room-chip {
+    margin-right: 0.15rem;
+    letter-spacing: 0.08em;
+  }
+  .round-label .icon-btn {
+    padding: 0.25rem;
   }
   .round-text {
     display: none;
