@@ -4,5 +4,6 @@ export * from './rng';
 export * from './game';
 export * from './view';
 export * from './bot';
+export * from './replay';
 export * from './protocol';
 export * from './names';

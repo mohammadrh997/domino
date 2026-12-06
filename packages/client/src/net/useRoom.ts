@@ -106,6 +106,7 @@ export function useRoom() {
     watch: () => call((s) => s.emitWithAck('room:watch')),
     kick: (slot: number) => call((s) => s.emitWithAck('room:kick', { slot })),
     mute: (slot: number, muted: boolean) => call((s) => s.emitWithAck('room:mute', { slot, muted })),
+    replay: (step: number | null) => call((s) => s.emitWithAck('room:replay', { step })),
     settings: (mode: Mode, timer: number, bots: BotLevel) => call((s) => s.emitWithAck('room:settings', { mode, timer, bots })),
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),

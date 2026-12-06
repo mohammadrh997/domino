@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
-import { handPips, openEnds, otherPip, REACTIONS, sameTile, tileKey, type End, type Tile } from '@domino/engine';
+import {
+  handPips,
+  openEnds,
+  otherPip,
+  REACTIONS,
+  replayFrame,
+  replayLength,
+  sameTile,
+  tileKey,
+  type Action,
+  type End,
+  type Tile,
+} from '@domino/engine';
 import { Board, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
 import { buzz, sfx } from '../sound';
@@ -208,6 +220,32 @@ export function Game({ c }: { c: GameController }) {
   const roundOver = view.phase !== 'playing' && view.roundResult !== null;
   useGameSounds(view, c.turnRemainingMs, c.timerSeconds);
 
+  // Between rounds the finished round can be wound back a turn at a time. `table` is what the seats,
+  // the board and the hands show: the round as it stood then, or (normally) the real view.
+  const replaySteps = roundOver && view.replay ? replayLength(view.replay.actions) : 0;
+  const replayStep = roundOver && view.replay && c.replay?.step != null ? Math.min(c.replay.step, replaySteps) : null;
+  const replayed = useMemo(
+    () => (replayStep === null || !view.replay ? null : replayFrame(view, view.replay, replayStep)),
+    [view, replayStep],
+  );
+  const table = replayed?.view ?? view;
+  const stepTo = c.replay?.onStep;
+  const goStep = (n: number) => stepTo?.(n >= replaySteps ? null : Math.max(0, n));
+  const shownStep = replayStep ?? replaySteps;
+  // The turn that led to what's shown: the last one of the round when nothing is wound back.
+  const stepAction = replayed ? replayed.action : roundOver ? (view.replay?.actions.at(-1) ?? null) : null;
+  // Arrow keys step too, for whoever holds the buttons.
+  useEffect(() => {
+    if (!roundOver || !stepTo || replaySteps === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element | null)?.closest('input, textarea')) return;
+      if (e.key === 'ArrowLeft' && shownStep > 0) goStep(shownStep - 1);
+      if (e.key === 'ArrowRight' && shownStep < replaySteps) goStep(shownStep + 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   // End of a round: hands flip up, pips count up, then the lowest hand is marked and the result shows.
   const [counted, setCounted] = useState(false);
   useEffect(() => {
@@ -242,6 +280,15 @@ export function Game({ c }: { c: GameController }) {
     }
   }, [view]);
 
+  // Stepping onto a pass in the replay shows the same bubble.
+  useEffect(() => {
+    if (replayed?.action?.type !== 'pass') return;
+    const id = Date.now();
+    setPassed({ seat: replayed.action.player, id });
+    const t = setTimeout(() => setPassed((cur) => (cur?.id === id ? null : cur)), 1800);
+    return () => clearTimeout(t);
+  }, [replayed]);
+
   // A new round (or a tile leaving your hand under your finger) ends any drag.
   const handKeys = view.hand.map(tileKey).sort().join(',');
   useEffect(() => {
@@ -274,12 +321,12 @@ export function Game({ c }: { c: GameController }) {
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => setOrder([]), [view.round]);
   const hand = useMemo(() => {
-    const sorted = view.hand.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const sorted = table.hand.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const byKey = new Map(sorted.map((t) => [tileKey(t), t]));
     const kept = order.filter((k) => byKey.has(k));
     const rest = sorted.map(tileKey).filter((k) => !kept.includes(k));
     return [...kept, ...rest].map((k) => byKey.get(k)!);
-  }, [view.hand, order]);
+  }, [table.hand, order]);
   const movesFor = (t: Tile) => view.legalMoves.filter((m) => sameTile(m.tile, t));
 
   const ghosts: Ghost[] = useMemo(() => {
@@ -530,13 +577,13 @@ export function Game({ c }: { c: GameController }) {
             key={player}
             pos={pos}
             name={names[player]!}
-            count={view.handCounts[player]!}
+            count={table.handCounts[player]!}
             active={view.phase === 'playing' && view.current === player}
             offline={c.offline[player]!}
             bot={c.bots[player]!}
             passId={passed?.seat === player ? passed.id : null}
-            revealed={view.revealedHands?.[player] ?? null}
-            winner={counted && marked.has(player)}
+            revealed={table.revealedHands?.[player] ?? null}
+            winner={counted && !replayed && marked.has(player)}
             reaction={bubbles[player] ?? null}
             voice={c.voice?.seats[player] ?? null}
             onToggleVoice={() => c.voice?.toggleSilence(player)}
@@ -579,7 +626,7 @@ export function Game({ c }: { c: GameController }) {
             />
           ))}
           <Board
-            line={view.line}
+            line={table.line}
             ghosts={ghosts}
             onPickEnd={onPickEnd}
             hotEnd={drag?.hot ?? null}
@@ -592,7 +639,7 @@ export function Game({ c }: { c: GameController }) {
               <svg viewBox="-0.52 -1.02 1.04 2.04" className="boneyard-tile">
                 <TileBack />
               </svg>
-              <span>{view.boneyardCount}</span>
+              <span>{table.boneyardCount}</span>
             </div>
           )}
           {!roundOver && (
@@ -647,6 +694,36 @@ export function Game({ c }: { c: GameController }) {
           </div>
         )}
         {roundOver && counted && <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />}
+        {roundOver && counted && replaySteps > 0 && (stepTo || replayed) && (
+          <div className="replay-bar">
+            {stepTo && (
+              <button
+                className="btn btn-small replay-btn"
+                onClick={() => goStep(shownStep - 1)}
+                disabled={shownStep === 0}
+                aria-label="One move back"
+              >
+                ◀ Back
+              </button>
+            )}
+            <span className="replay-caption" aria-live="polite">
+              <span className="replay-count">
+                {shownStep === 0 ? 'The deal' : `Move ${shownStep} of ${replaySteps}`}
+              </span>
+              {stepAction && <span className="replay-what"> · {describeStep(stepAction, names)}</span>}
+            </span>
+            {stepTo && (
+              <button
+                className="btn btn-small replay-btn"
+                onClick={() => goStep(shownStep + 1)}
+                disabled={shownStep >= replaySteps}
+                aria-label="One move forward"
+              >
+                Forward ▶
+              </button>
+            )}
+          </div>
+        )}
         {watching && (
           <div className="watch-bar">
             <span>
@@ -733,8 +810,8 @@ export function Game({ c }: { c: GameController }) {
             );
           })}
           {roundOver && (
-            <span className={`hand-pips ${counted && marked.has(me) ? 'hand-pips-marked' : ''}`}>
-              {counted && marked.has(me) && <span className="winner-star">★</span>}
+            <span className={`hand-pips ${counted && !replayed && marked.has(me) ? 'hand-pips-marked' : ''}`}>
+              {counted && !replayed && marked.has(me) && <span className="winner-star">★</span>}
               {hand.length === 0 ? 'out!' : <CountUp to={handPips(hand)} />}
             </span>
           )}
@@ -770,6 +847,14 @@ export function Game({ c }: { c: GameController }) {
 }
 
 /** A brass ring around someone's name plate that drains as their turn clock runs down. */
+/** "Majed played 4|6", "Sam passed". */
+function describeStep(a: Action, names: string[]): string {
+  const who = names[a.player] ?? '';
+  if (a.type === 'play') return `${who} played ${a.tile[0]}|${a.tile[1]}`;
+  if (a.type === 'pass') return `${who} passed`;
+  return `${who} drew`;
+}
+
 function SeatClock({ totalMs, remainingMs }: { totalMs: number; remainingMs: number }) {
   const [delay] = useState(() => -Math.max(0, totalMs - remainingMs));
   // Sized to the name plate it sits on, measured once.

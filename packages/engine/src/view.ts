@@ -1,5 +1,6 @@
 import { canDraw, canPass, legalMoves, teamOf } from './game';
 import { otherPip, sameTile } from './tiles';
+import type { RoundReplay } from './replay';
 import type { GameState, Mode, Move, Phase, PlacedTile, RoundRecord, RoundResult, Tile } from './types';
 
 /** What one player is allowed to see. The server sends this, never the full state. */
@@ -26,6 +27,8 @@ export interface PlayerView {
   roundResult: RoundResult | null;
   /** Everyone's hand, only once the round is over. */
   revealedHands: Tile[][] | null;
+  /** The round as dealt and played, only once it's over: to step back through it. */
+  replay: RoundReplay | null;
   /** Score sheet: every finished round. */
   history: RoundRecord[];
   winningTeam: number | null;
@@ -53,6 +56,7 @@ export function playerView(state: GameState, player: number): PlayerView {
     canPass: canPass(state, player),
     roundResult: state.roundResult,
     revealedHands: over ? state.hands.map((h) => h.slice()) : null,
+    replay: over ? { start: state.roundStart, actions: state.actions.slice() } : null,
     history: state.history.slice(),
     winningTeam: state.winningTeam,
   };

@@ -878,6 +878,26 @@ button {
   /* Slides in from the side of the table its player sits on, in plain sight. */
   animation: slide-in 0.65s cubic-bezier(0.2, 0.7, 0.25, 1.05);
 }
+/* Stepping back through a round: the tile goes back the way it came, to its player. */
+.tile-leave {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: slide-out 0.5s cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+}
+@keyframes slide-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  60% {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.15) rotate(8deg);
+  }
+}
 @keyframes slide-in {
   from {
     opacity: 0.35;
@@ -1653,6 +1673,9 @@ button {
 /* ---------- Motion and small screens ---------- */
 
 @media (prefers-reduced-motion: reduce) {
+  .tile-leave {
+    display: none;
+  }
   .tile-new,
   .seat-active,
   .score-pop,
@@ -3004,4 +3027,43 @@ button {
   left: auto;
   right: 0;
   transform: none;
+}
+
+/* Between rounds: step back and forward through the round that just ended. */
+.replay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 0.45rem auto 0;
+  max-width: 640px;
+}
+.replay-btn {
+  flex: none;
+}
+.replay-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.replay-caption {
+  min-width: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--cream-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replay-count {
+  color: var(--cream);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .replay-bar {
+    gap: 0.4rem;
+  }
+  .replay-caption {
+    font-size: 0.78rem;
+  }
 }

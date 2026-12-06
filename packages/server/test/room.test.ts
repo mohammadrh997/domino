@@ -530,3 +530,50 @@ describe('host controls', () => {
     expect(room.voiceOf('friend-id-1')!.muted).toBe(false);
   });
 });
+
+describe('stepping back through a finished round', () => {
+  function finishRound() {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    for (let i = 0; i < 500 && room.game!.phase === 'playing'; i++) {
+      const seat = room.game!.current;
+      const id = room.seats[seat]!.playerId;
+      if (room.seats[seat]!.kind === 'human' && id) humanMove(room, id);
+      else vi.advanceTimersByTime(200);
+    }
+    expect(room.game!.phase).not.toBe('playing');
+    return room;
+  }
+
+  it('the host steps everyone back and forward; others only watch', () => {
+    const room = finishRound();
+    expect(room.viewFor('friend-id-1').replayStep).toBeNull();
+    expect(room.viewFor('friend-id-1').game!.replay).not.toBeNull();
+    expect(() => room.showReplay('friend-id-1', 3)).toThrow(/host/);
+    room.showReplay('host-id-1', 3);
+    expect(room.viewFor('friend-id-1').replayStep).toBe(3);
+    expect(room.viewFor('host-id-1').replayStep).toBe(3);
+    // Out of range is kept in range; the last step is the same as "as it ended".
+    room.showReplay('host-id-1', -5);
+    expect(room.viewFor('friend-id-1').replayStep).toBe(0);
+    room.showReplay('host-id-1', 9999);
+    expect(room.viewFor('friend-id-1').replayStep).toBeNull();
+  });
+
+  it("can't be used mid-round, and the next round starts as usual", () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    expect(() => room.showReplay('host-id-1', 0)).toThrow(/still going/);
+
+    const done = finishRound();
+    done.showReplay('host-id-1', 2);
+    if (done.game!.phase === 'roundOver') {
+      done.markReady('host-id-1');
+      done.markReady('friend-id-1');
+      expect(done.game!.phase).toBe('playing');
+      expect(done.viewFor('friend-id-1').replayStep).toBeNull();
+    }
+  });
+});

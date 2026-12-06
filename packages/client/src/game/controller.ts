@@ -79,4 +79,9 @@ export interface GameController {
   onTakeSeat?: (seat: number) => void;
   /** You're the host of an online room: mute or remove people. */
   host?: HostControls;
+  /**
+   * Between rounds: the turn the finished round is wound back to (null: as it ended). Everyone sees
+   * the same step; `onStep` is there only for whoever may move it (the host, or you vs bots).
+   */
+  replay?: { step: number | null; onStep?: (step: number | null) => void };
 }

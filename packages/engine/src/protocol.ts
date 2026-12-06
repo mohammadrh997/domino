@@ -110,6 +110,8 @@ export interface RoomView {
   turnTotalMs: number | null;
   /** Seats that pressed "Next round". */
   ready: number[];
+  /** Between rounds, the turn the host wound the finished round back to (null: as it ended). */
+  replayStep: number | null;
   log: LogLine[];
 }
 
@@ -133,6 +135,8 @@ export interface ClientToServer {
   'room:kick': (p: { slot: number }, ack: (r: Ack) => void) => void;
   /** Host: mute someone's voice (or let them talk again). */
   'room:mute': (p: { slot: number; muted: boolean }, ack: (r: Ack) => void) => void;
+  /** Host, between rounds: step everyone's view of the finished round (null: back to the end). */
+  'room:replay': (p: { step: number | null }, ack: (r: Ack) => void) => void;
   'room:start': (ack: (r: Ack) => void) => void;
   'room:lobby': (ack: (r: Ack) => void) => void;
   'game:action': (p: { action: Action }, ack: (r: Ack) => void) => void;

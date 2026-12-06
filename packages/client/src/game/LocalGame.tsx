@@ -10,6 +10,9 @@ const BOT_REPLIES = ['👍', '😂', '😎', '🔥', 'Nice!', '😮'];
 /** A practice game against bots, run entirely in the browser. */
 export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: () => void }) {
   const g = useLocalGame(settings);
+  // Stepping back through the round that just ended; a new round starts at the end again.
+  const [replayStep, setReplayStep] = useState<number | null>(null);
+  useEffect(() => setReplayStep(null), [g.state.round, g.state.phase]);
   const [reaction, setReaction] = useState<Reaction | null>(null);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(replyTimer.current), []);
@@ -40,6 +43,7 @@ export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: ()
     round: { onNext: g.nextRound, waiting: false, waitingFor: [] },
     end: { onRematch: g.restart, waiting: false, waitingFor: [] },
     onQuit,
+    replay: { step: replayStep, onStep: setReplayStep },
   };
   return <Game c={c} />;
 }

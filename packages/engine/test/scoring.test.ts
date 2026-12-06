@@ -84,7 +84,7 @@ describe('blocked game', () => {
     expect(n.scores).toEqual([40, 30]);
   });
 
-  it('partners tie for lowest: the one after the blocker in turn order wins', () => {
+  it('partners tie for lowest: the blocker wins and starts', () => {
     const s = setup({
       mode: 'block4',
       // Player 3 blocks; partners 1 and 3 both end on 2.
@@ -94,8 +94,20 @@ describe('blocked game', () => {
     });
     const n = applyAction(s, { type: 'play', player: 3, tile: [4, 5], end: 'right' });
     expect(n.roundResult?.pips).toEqual([12, 2, 12, 2]);
-    // After blocker 3 comes 0, then 1 → player 1 starts.
-    expect(n.roundResult).toMatchObject({ winner: 1, winningTeam: 1, points: 24, nextStarter: 1 });
+    // The blocker is one of the two: they start, not their partner.
+    expect(n.roundResult).toMatchObject({ winner: 3, winningTeam: 1, points: 24, nextStarter: 3 });
+  });
+
+  it('partners tie for lowest, the other side blocked: the first of them after the blocker wins', () => {
+    const s = setup({
+      mode: 'block4',
+      // Player 0 blocks; opponents 1 and 3 both end on 2.
+      hands: [[[4, 5], [6, 6]], [[0, 2]], [[6, 6]], [[2, 0]]],
+      line: [[5, 1], [1, 4]],
+    });
+    const n = applyAction(s, { type: 'play', player: 0, tile: [4, 5], end: 'right' });
+    expect(n.roundResult?.pips).toEqual([12, 2, 12, 2]);
+    expect(n.roundResult).toMatchObject({ winner: 1, winningTeam: 1, nextStarter: 1, blocker: 0 });
   });
 
   it('2 players: blocked once the boneyard is empty, lowest hand wins', () => {

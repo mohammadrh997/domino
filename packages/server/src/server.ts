@@ -151,6 +151,9 @@ export function startServer(opts: ServerOptions = {}) {
       }),
     );
     socket.on('room:mute', (p, ack) => handle(ack, () => (room().hostMute(playerId, Number(p?.slot), !!p?.muted), {})));
+    socket.on('room:replay', (p, ack) =>
+      handle(ack, () => (room().showReplay(playerId, p?.step == null ? null : Number(p.step)), {})),
+    );
     socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
     socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
     socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));

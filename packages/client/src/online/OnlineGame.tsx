@@ -26,6 +26,16 @@ export function OnlineGame({
   // a connection blip) come with a fresh copy of the same game and mustn't undo the move on screen.
   const game = predicted && sameMoment(predicted.base, serverGame) ? predicted.view : serverGame;
   const names = view.seats.map((s) => s.name);
+
+  // The host's Back / Forward show at once on their own screen; everyone else follows the server.
+  // `pending` is the step asked for and not yet confirmed (undefined: none).
+  const [pending, setPending] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (pending !== undefined && view.replayStep === pending) setPending(undefined);
+  }, [view.replayStep, pending]);
+  useEffect(() => setPending(undefined), [serverGame.round, serverGame.phase]);
+  const replayStep = pending !== undefined ? pending : view.replayStep;
+
   // Watchers don't vote on the next round or a rematch: they just wait with everyone.
   const waiting = view.watching || (view.you !== null && view.ready.includes(view.you));
   const waitingFor = view.seats
@@ -81,6 +91,19 @@ export function OnlineGame({
     voice: voiceUi(voice, view),
     watchers: view.watchers.map((w) => ({ slot: w.slot, name: w.name, isYou: w.isYou })),
     host: view.isHost ? hostControls(room, view, onError) : undefined,
+    replay: {
+      step: replayStep,
+      onStep: view.isHost
+        ? async (step) => {
+            setPending(step);
+            const r = await room.replay(step);
+            if (!r.ok) {
+              setPending(undefined);
+              onError(r.error);
+            }
+          }
+        : undefined,
+    },
     onTakeSeat: view.watching
       ? async (seat: number) => {
           const r = await room.seat(seat);

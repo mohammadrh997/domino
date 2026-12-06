@@ -49,6 +49,15 @@ function seatDirection(player: number, me: number, players: number): [number, nu
   return ([[0, d], [d, 0], [0, -d], [-d, 0]] as [number, number][])[rel]!;
 }
 
+const keyOf = (t: PlacedTile) => `${t.tile[0]}-${t.tile[1]}`;
+
+/** A tile just taken off the line (stepping back through a round), sliding back to its player. */
+interface Leaving {
+  key: string;
+  placed: PlacedTile;
+  pos: TilePosition;
+}
+
 /** The last tile's name tag: who played it, on their side of the tile. */
 interface LastTag {
   order: number;
@@ -84,14 +93,18 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
   // Hold the table still. The view stays centred on the first tile (the line grows evenly from it:
   // a row each way, then up on one side and down on the other) and only ever zooms out, once the
   // line or a spot you can play on would leave it. The furthest reach so far this round:
-  const reach = useRef({ x: 0, y: 0, tiles: 0, halfWidth });
+  const opener = line.find((t) => t.order === 0);
+  const round = opener ? `${opener.tile[0]}|${opener.tile[1]}` : '';
+  const reach = useRef({ x: 0, y: 0, round, halfWidth });
   const b = boundsOf([...positions, ...ghostPositions.map((g) => g.pos)]);
   const prev = reach.current;
-  const fresh = line.length < prev.tiles || halfWidth !== prev.halfWidth; // a new round, or a new screen size
+  // A new round (another first tile, or none yet) or a new screen size starts over. Stepping back
+  // through a finished round keeps the zoom.
+  const fresh = round !== prev.round || !round || halfWidth !== prev.halfWidth;
   reach.current = {
     x: Math.max(fresh ? 0 : prev.x, -b.x0, b.x1),
     y: Math.max(fresh ? 0 : prev.y, -b.y0, b.y1),
-    tiles: line.length,
+    round,
     halfWidth,
   };
   const { x: reachX, y: reachY } = reach.current;
@@ -135,6 +148,35 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
   // Turned a quarter (rotate(90) takes (x, y) to (-y, x)), the box turns with it.
   const viewBox = portrait ? `${-h / 2} ${-w / 2} ${h} ${w}` : `${-w / 2} ${-h / 2} ${w} ${h}`;
   const turn = portrait ? 'rotate(90)' : undefined;
+
+  // What changed since the last line: one tile gone (and nothing else) means a step back.
+  // Compared by content: an unrelated update brings a fresh copy of the same line.
+  const sig = line.map((t) => `${keyOf(t)}@${t.order}`).join(',');
+  const [seen, setSeen] = useState<{ sig: string; line: readonly PlacedTile[]; leaving: Leaving | null; back: boolean }>(
+    () => ({ sig, line, leaving: null, back: false }),
+  );
+  if (seen.sig !== sig) {
+    const was = seen.line;
+    const here = new Set(line.map(keyOf));
+    const gone = was.filter((t) => !here.has(keyOf(t)));
+    const back = line.length === was.length - 1 && gone.length === 1;
+    const pos = back ? layoutLine(was, halfWidth).find((p) => was[p.index] === gone[0]) : undefined;
+    setSeen({
+      sig,
+      line,
+      back,
+      leaving: pos ? { key: `${keyOf(gone[0]!)}:${sig}`, placed: gone[0]!, pos } : null,
+    });
+  }
+
+  /** Where a tile comes in from (or goes back to): its player's side, in the tile's own turned frame. */
+  const slideFrom = (t: PlacedTile, p: TilePosition): CSSProperties => {
+    const [sx, sy] = seatDirection(t.player, me, players);
+    // On screen it's the player's side; undo the board's quarter turn.
+    const [gx, gy] = portrait ? [sy, -sx] : [sx, sy];
+    const [dx, dy] = p.rotate === -90 ? [-gy, gx] : [gx, gy];
+    return { '--dx': `${dx}px`, '--dy': `${dy}px` } as CSSProperties;
+  };
 
   const newest = line.reduce((m, t) => Math.max(m, t.order), -1);
   const newestTile = line.find((t) => t.order === newest);
@@ -187,25 +229,25 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
           {positions.map((p) => {
             const t = line[p.index]!;
             const isNew = t.order === newest;
-            let style: CSSProperties | undefined;
-            if (isNew) {
-              // Slide in from the player's side. The tile's group may be rotated, so turn the
-              // direction into the tile's own coordinates.
-              const [sx, sy] = seatDirection(t.player, me, players);
-              // On screen it comes from the player; undo the board's quarter turn.
-              const [gx, gy] = portrait ? [sy, -sx] : [sx, sy];
-              const [dx, dy] = p.rotate === -90 ? [-gy, gx] : [gx, gy];
-              style = { '--dx': `${dx}px`, '--dy': `${dy}px` } as CSSProperties;
-            }
+            // The newest tile slides in from its player, unless we just stepped back to it: then it
+            // was already there, and only its ring and name tag say it's now the last one.
+            const slide = isNew && !(seen.back && seen.sig === sig);
             return (
-              <g key={`${t.tile[0]}-${t.tile[1]}`} transform={transformOf(p)} ref={isNew ? lastRef : undefined}>
-                <g className={isNew ? 'tile-new' : undefined} style={style}>
+              <g key={keyOf(t)} transform={transformOf(p)} ref={isNew ? lastRef : undefined}>
+                <g className={slide ? 'tile-new' : undefined} style={slide ? slideFrom(t, p) : undefined}>
                   <TileFace top={p.top} bottom={p.bottom} />
                   {isNew && <rect x={-0.5} y={-1} width={1} height={2} rx={0.13} className="last-ring" />}
                 </g>
               </g>
             );
           })}
+          {seen.leaving && seen.sig === sig && (
+            <g key={seen.leaving.key} transform={transformOf(seen.leaving.pos)} aria-hidden>
+              <g className="tile-leave" style={slideFrom(seen.leaving.placed, seen.leaving.pos)}>
+                <TileFace top={seen.leaving.pos.top} bottom={seen.leaving.pos.bottom} />
+              </g>
+            </g>
+          )}
         </g>
       </svg>
       {/* The spots a tile can go pulse, so they get their own layer without the board's shadow:

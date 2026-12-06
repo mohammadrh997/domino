@@ -42,7 +42,8 @@ Nobody can move (and in Draw, the boneyard is empty).
 - 2 players: the winner scores the opponent's pips.
 - 4 players: the winner's team scores the pips of **both opponents**. The partner's hand doesn't count.
   - Example: I have 6, my partner 20, the opponents 10 and 12. I have the lowest hand, so I win, I start the next round, and our team scores 10 + 12 = **22**.
-- If **partners** tie for the lowest hand, their team wins; the one who comes first in turn order after the blocking move starts next.
+- If **partners** tie for the lowest hand, their team wins. If one of them made the blocking move, they start next; otherwise the one who comes first in turn order after the blocking move starts.
+  - Example: I block with 11, my partner also has 11, the opponents 15 and 17. Our team scores 15 + 17 = **32**, and I start the next round.
 - **Tie** for the lowest hand between players on opposing sides: nobody scores. The player who made the blocking move starts the next round.
 
 ## Winning the game

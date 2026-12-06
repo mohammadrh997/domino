@@ -63,6 +63,8 @@ export function newGame(mode: Mode, rng: Rng = Math.random): GameState {
     missing: [],
     history: [],
     winningTeam: null,
+    roundStart: { hands: [], boneyard: [], current: 0, mustOpenWith: null },
+    actions: [],
   };
   return dealRound(base, null, rng);
 }
@@ -108,6 +110,8 @@ function dealRound(prev: GameState, starter: number | null, rng: Rng): GameState
     phase: 'playing',
     roundResult: null,
     missing: hands.map(() => []),
+    roundStart: { hands: hands.map((h) => h.slice()), boneyard: boneyard.slice(), current, mustOpenWith },
+    actions: [],
   };
 }
 
@@ -165,7 +169,11 @@ export function canPass(state: GameState, player: number): boolean {
 export function applyAction(state: GameState, action: Action): GameState {
   if (state.phase !== 'playing') throw new IllegalActionError('The round is not in play');
   if (action.player !== state.current) throw new IllegalActionError('Not your turn');
+  const next = applyRule(state, action);
+  return { ...next, actions: [...state.actions, action] };
+}
 
+function applyRule(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'play':
       return play(state, action.player, tile(action.tile[0], action.tile[1]), action.end);
@@ -288,9 +296,10 @@ function endRound(state: GameState, reason: 'domino' | 'blocked', actor: number)
         blocker: actor,
       };
     } else {
-      // If partners tie for lowest, the first of them after the blocker (clockwise) wins and starts.
+      // If partners tie for lowest, the blocker wins and starts if they're one of them; otherwise the
+      // first of them after the blocker (clockwise).
       let winner = lowest[0]!;
-      for (let i = 1; i <= players; i++) {
+      for (let i = 0; i < players; i++) {
         const p = (actor + i) % players;
         if (lowest.includes(p)) {
           winner = p;

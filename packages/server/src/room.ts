@@ -13,6 +13,7 @@ import {
   resolveTimeout,
   spectatorView,
   startNextRound,
+  replayLength,
   TIMER_CHOICES,
   WATCHER_SLOT_BASE,
   type Action,
@@ -83,6 +84,8 @@ export class Room {
   watchers: Watcher[] = [];
   game: GameState | null = null;
   ready = new Set<number>();
+  /** The step the host wound the finished round back to, for that game state only (a new round drops it). */
+  private replay: { game: GameState; step: number } | null = null;
   log: LogLine[] = [];
   /** When the current turn's clock runs out (epoch ms), if there is one. */
   turnDeadline: number | null = null;
@@ -325,6 +328,20 @@ export class Room {
     this.changed();
     this.maybeStartNextRound();
     return m.playerId;
+  }
+
+  /**
+   * Host, between rounds: show everyone the round that just ended as it stood after `step` turns,
+   * hands face up. Null (or the last step) shows it as it ended.
+   */
+  showReplay(hostId: string, step: number | null): void {
+    this.requireHost(hostId);
+    const g = this.game;
+    if (!g || g.phase === 'playing') throw new RoomError('The round is still going');
+    const last = replayLength(g.actions);
+    const n = step === null || !Number.isFinite(step) ? last : Math.max(0, Math.min(last, Math.floor(step)));
+    this.replay = n >= last ? null : { game: g, step: n };
+    this.changed();
   }
 
   /** Host: mute someone's voice, or let them talk again (they unmute themselves). */
@@ -677,6 +694,7 @@ export class Room {
       turnRemainingMs: this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       turnTotalMs: this.turnDeadline ? this.turnTotal : null,
       ready: [...this.ready],
+      replayStep: g && this.replay?.game === g ? this.replay.step : null,
       log: this.log.slice(-6),
     };
   }

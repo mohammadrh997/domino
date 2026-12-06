@@ -92,4 +92,15 @@ export interface GameState {
   history: RoundRecord[];
   /** Set when phase is 'gameOver'. */
   winningTeam: number | null;
+  /** How this round was dealt, and every action since: enough to replay it move by move. */
+  roundStart: RoundStart;
+  actions: Action[];
+}
+
+/** A round as dealt, before anyone moved. */
+export interface RoundStart {
+  hands: Tile[][];
+  boneyard: Tile[];
+  current: number;
+  mustOpenWith: Tile | null;
 }
