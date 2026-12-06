@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PlayerView } from '@domino/engine';
-import { buzz, isMuted, onMuteChange, setMuted, sfx } from '../sound';
+import { isMuted, onMuteChange, setMuted, sfx } from '../sound';
 
 /** End of a round: tiles flip up, then each hand's pips count up for this long, then the lowest is marked. */
 export const REVEAL_PAUSE_MS = 450;
@@ -37,7 +37,6 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
     const drew = p.boneyardCount - view.boneyardCount;
     if (played) {
       sfx.play();
-      buzz(12);
     }
     if (drew > 0 && !played) sfx.draw();
     // A pass: the turn moved on with no new tile and no draw. Not when the round just ended
@@ -71,7 +70,6 @@ export function useGameSounds(view: PlayerView, turnRemainingMs: number | null, 
     const myTurnBefore = p.phase === 'playing' && p.current === p.you && !p.spectating;
     if (myTurnNow && !myTurnBefore) {
       setTimeout(() => sfx.turn(), played ? 250 : 0);
-      buzz([25, 60, 25]);
     }
   }, [view]);
 

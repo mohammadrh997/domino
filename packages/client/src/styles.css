@@ -712,9 +712,12 @@ button {
 
 /* ---------- Game layout ---------- */
 
+/* The game fills the whole window, edge to edge. Pinned to all four sides rather than sized
+   in dvh: an installed app on Android draws under the gesture bar, and dvh stops short of it,
+   leaving a dark strip under your tiles. The tray keeps them clear of the bar instead. */
 .game {
-  height: 100%;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   display: grid;
   grid-template-rows: auto 1fr auto;
   /* Never wider than the screen, however long the names or the row of tiles. */

@@ -322,13 +322,3 @@ export const sfx = {
     notes.forEach((f, i) => tone(ac, t + i * 0.11, f, i === notes.length - 1 ? 0.9 : 0.3, 0.12, 'triangle'));
   },
 };
-
-/** A short buzz on phones that support it. */
-export function buzz(pattern: number | number[]) {
-  if (muted) return;
-  try {
-    navigator.vibrate?.(pattern);
-  } catch {
-    /* not supported */
-  }
-}

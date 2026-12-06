@@ -14,7 +14,7 @@ import {
 } from '@domino/engine';
 import { Board, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
-import { buzz, sfx } from '../sound';
+import { sfx } from '../sound';
 import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
@@ -488,7 +488,6 @@ export function Game({ c }: { c: GameController }) {
     const home = snapshot?.keys.indexOf(p.key) ?? -1;
     if (snapshot && home !== -1) {
       glideTo(p, at, snapshot.centers[home]!, snapshot.cy);
-      buzz(15);
     }
   }
 
