@@ -31,6 +31,16 @@
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .18' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .08  0 0 0 0 .04  0 0 0 0 .01  0 0 0 .55 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --felt-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
+  /* Polished walnut: long figured grain, a varnish that catches the lamp on top and falls into
+     shade below, and a soft diagonal sheen. */
+  --walnut-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='300'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0035 .11' numOctaves='4' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 .06  0 0 0 0 .03  0 0 0 0 .01  2.1 0 0 0 -.82'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  --walnut-wood: linear-gradient(170deg, #7a4b2b, #5a361d 40%, #3a2111);
+  --varnish:
+    linear-gradient(115deg, transparent 30%, rgba(255, 236, 200, 0.07) 44%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 226, 170, 0.2), rgba(255, 226, 170, 0.04) 22%, transparent 55%, rgba(0, 0, 0, 0.3));
+  /* A domed brass stud, filling whatever square it's drawn in. */
+  --stud: radial-gradient(circle closest-side, #fff3c8 0, #e9c77c 22%, #b88d3f 50%, #6b4a18 74%, rgba(20, 10, 4, 0.7) 88%, transparent 100%);
+
   /* A faint lattice of eight-pointed stars, stitched into the felt. */
   --felt-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23f1d79a' stroke-opacity='.1' stroke-width='1'%3E%3Crect x='20' y='20' width='24' height='24'/%3E%3Crect x='20' y='20' width='24' height='24' transform='rotate(45 32 32)'/%3E%3Cpath d='M0 32H15M49 32H64M32 0V15M32 49V64'/%3E%3C/g%3E%3C/svg%3E");
 
@@ -64,7 +74,10 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 80% 60% at 50% 35%, rgba(255, 196, 120, 0.06), transparent 70%),
+    /* the corners fall away into the dark */
+    radial-gradient(ellipse 95% 85% at 50% 42%, transparent 45%, rgba(0, 0, 0, 0.55) 100%),
+    /* a warm lamp hanging over the table */
+    radial-gradient(ellipse 60% 45% at 50% 38%, rgba(255, 190, 110, 0.13), rgba(255, 170, 90, 0.04) 55%, transparent 75%),
     var(--grain),
     linear-gradient(180deg, var(--walnut-1), var(--walnut-0));
 }
@@ -197,11 +210,12 @@ button {
 .lobby-card,
 .panel {
   position: relative;
-  background: var(--grain), linear-gradient(170deg, var(--walnut-3), var(--walnut-2) 60%, var(--walnut-1));
+  background: var(--varnish), var(--walnut-grain), var(--grain), var(--walnut-wood);
   border: 1px solid #1a0f08;
   border-radius: 22px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 220, 170, 0.15),
+    inset 0 1px 0 rgba(255, 228, 180, 0.3),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.35),
     0 2px 0 rgba(255, 220, 170, 0.06),
     0 30px 80px rgba(0, 0, 0, 0.6);
 }
@@ -714,9 +728,12 @@ button {
   align-items: center;
   padding: 0.45rem 0.9rem;
   padding-top: max(0.45rem, env(safe-area-inset-top));
-  background: var(--grain), linear-gradient(180deg, var(--walnut-2), var(--walnut-1));
-  border-bottom: 1px solid rgba(216, 180, 106, 0.3);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  background: var(--varnish), var(--walnut-grain), var(--grain), var(--walnut-wood);
+  border-bottom: 1px solid rgba(216, 180, 106, 0.45);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 228, 180, 0.12),
+    inset 0 -4px 6px rgba(0, 0, 0, 0.3),
+    0 4px 14px rgba(0, 0, 0, 0.45);
   position: relative;
   z-index: 2;
 }
@@ -818,23 +835,50 @@ button {
   position: relative;
   min-height: 0;
   min-width: 0;
-  margin: 13px;
-  border-radius: 24px;
-  /* The felt… */
+  /* Rim width, felt corner radius, and where the corner studs sit (the middle of the rim). */
+  --rim: 16px;
+  --felt-radius: 24px;
+  --stud-size: 14px;
+  --stud-at: 10px;
+  margin: -2px;
+  border: var(--rim) solid transparent;
+  border-radius: calc(var(--felt-radius) + var(--rim));
+  /* The felt, inside the rim… */
   background:
-    radial-gradient(ellipse at 50% 40%, rgba(255, 230, 170, 0.04), transparent 60%),
-    var(--felt-stars),
-    var(--felt-weave),
-    radial-gradient(ellipse at 50% 45%, var(--felt-1), var(--felt-2) 60%, var(--felt-3));
-  background-position: center;
-  /* …inside a wooden rim with a brass line. */
+    radial-gradient(ellipse at 50% 40%, rgba(255, 230, 170, 0.04), transparent 60%) padding-box,
+    var(--felt-stars) center padding-box,
+    var(--felt-weave) padding-box,
+    radial-gradient(ellipse at 50% 45%, var(--felt-1), var(--felt-2) 60%, var(--felt-3)) padding-box,
+    /* …a brass stud on each corner… */
+    var(--stud) left var(--stud-at) top var(--stud-at) / var(--stud-size) var(--stud-size) no-repeat border-box,
+    var(--stud) right var(--stud-at) top var(--stud-at) / var(--stud-size) var(--stud-size) no-repeat border-box,
+    var(--stud) left var(--stud-at) bottom var(--stud-at) / var(--stud-size) var(--stud-size) no-repeat border-box,
+    var(--stud) right var(--stud-at) bottom var(--stud-at) / var(--stud-size) var(--stud-size) no-repeat border-box,
+    /* …on polished walnut. */
+    var(--varnish) border-box,
+    var(--walnut-grain) border-box,
+    var(--grain) border-box,
+    var(--walnut-wood) border-box;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+    /* a brass line where the felt meets the wood, and the felt sinking under the rim */
+    inset 0 0 0 1.5px rgba(216, 180, 106, 0.55),
+    inset 0 0 0 2.5px rgba(0, 0, 0, 0.55),
     inset 0 6px 24px rgba(0, 0, 0, 0.55),
-    0 0 0 2px rgba(216, 180, 106, 0.45),
-    0 0 0 12px var(--walnut-3),
-    0 0 0 13px #1a0f08,
+    0 0 0 1px #140b05,
     0 18px 40px rgba(0, 0, 0, 0.55);
+}
+/* The rim is rounded: lit along the top edge, shaded underneath. */
+.board-wrap::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--rim));
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 232, 190, 0.4),
+    inset 0 3px 4px rgba(255, 220, 160, 0.1),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 /* A thin brass inlay line around the playing area. */
 .board-wrap::before {
@@ -1311,9 +1355,11 @@ button {
   position: relative;
   padding: 0.4rem 0.7rem;
   padding-bottom: max(0.8rem, env(safe-area-inset-bottom));
-  background: var(--grain), linear-gradient(180deg, var(--walnut-3), var(--walnut-2) 40%, var(--walnut-1));
-  border-top: 1px solid rgba(216, 180, 106, 0.35);
-  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45);
+  background: var(--varnish), var(--walnut-grain), var(--grain), var(--walnut-wood);
+  border-top: 1px solid rgba(216, 180, 106, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 180, 0.28),
+    0 -6px 18px rgba(0, 0, 0, 0.45);
 }
 .me-active::before {
   content: '';
@@ -2689,14 +2735,16 @@ button {
     gap: 0.2rem;
   }
   .board-wrap {
-    margin: 9px 6px;
-    border-radius: 18px;
+    --rim: 8px;
+    --felt-radius: 18px;
+    --stud-size: 8px;
+    --stud-at: 6px;
+    margin: 1px -2px;
     box-shadow:
-      inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+      inset 0 0 0 1.5px rgba(216, 180, 106, 0.55),
+      inset 0 0 0 2.5px rgba(0, 0, 0, 0.55),
       inset 0 5px 18px rgba(0, 0, 0, 0.55),
-      0 0 0 2px rgba(216, 180, 106, 0.45),
-      0 0 0 8px var(--walnut-3),
-      0 0 0 9px #1a0f08,
+      0 0 0 1px #140b05,
       0 12px 26px rgba(0, 0, 0, 0.55);
   }
   .seat {
@@ -2822,14 +2870,16 @@ button {
     font-size: 0.75rem;
   }
   .board-wrap {
-    margin: 7px 6px;
-    border-radius: 14px;
+    --rim: 6px;
+    --felt-radius: 14px;
+    --stud-size: 6px;
+    --stud-at: 5px;
+    margin: 1px 0;
     box-shadow:
-      inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+      inset 0 0 0 1.5px rgba(216, 180, 106, 0.55),
+      inset 0 0 0 2.5px rgba(0, 0, 0, 0.55),
       inset 0 4px 14px rgba(0, 0, 0, 0.55),
-      0 0 0 2px rgba(216, 180, 106, 0.45),
-      0 0 0 6px var(--walnut-3),
-      0 0 0 7px #1a0f08;
+      0 0 0 1px #140b05;
   }
   .log {
     font-size: 0.65rem;
