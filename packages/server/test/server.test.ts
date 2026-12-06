@@ -209,4 +209,41 @@ describe('server over sockets', () => {
     const r = await fetch(`${url}/health`);
     expect(await r.text()).toBe('ok');
   });
+
+  it('a broken web address gets an answer and the server keeps running', async () => {
+    const s = startServer({ port: 0, staticDir: '.' });
+    const u = `http://localhost:${await s.ready}`;
+    try {
+      const bad = await fetch(`${u}/%`);
+      expect(bad.status).toBe(400);
+      expect(await (await fetch(`${u}/health`)).text()).toBe('ok');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('a failed join keeps you in the room you were in', async () => {
+    const a = client('full-room-host');
+    const full = await a.emitWithAck('room:create', { name: 'A', mode: 'draw2', timer: 0 });
+    const fullCode = full.ok ? full.code : '';
+    // Fill it: one more player and four watchers.
+    for (let i = 0; i < 5; i++) {
+      const r = await client(`full-room-guest-${i}`).emitWithAck('room:join', { code: fullCode, name: `G${i}` });
+      expect(r.ok).toBe(true);
+    }
+    const me = client('full-room-tryer');
+    const mine = await me.emitWithAck('room:create', { name: 'Me', mode: 'block4', timer: 0 });
+    const myCode = mine.ok ? mine.code : '';
+    const tried = await me.emitWithAck('room:join', { code: fullCode, name: 'Me' });
+    expect(tried.ok).toBe(false);
+    expect(server.rooms.get(myCode)?.slotOf('full-room-tryer')).not.toBeNull();
+    // Still in it: room actions work.
+    expect((await me.emitWithAck('room:settings', { mode: 'block4', timer: 0 })).ok).toBe(true);
+  });
+
+  it('a made-up game mode is refused and you stay where you were', async () => {
+    const c = client('proto-mode-player');
+    const r = await c.emitWithAck('room:create', { name: 'P', mode: 'toString' as never, timer: 0 });
+    expect(r).toEqual({ ok: false, error: 'Unknown game' });
+  });
 });

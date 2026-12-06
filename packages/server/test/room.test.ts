@@ -121,6 +121,93 @@ describe('seats', () => {
     room.leave('host-id-1');
     expect(room.viewFor('friend-id-1').isHost).toBe(true);
   });
+
+  it('a host offline for a while hands the room to someone who is here', () => {
+    const room = new Room('HOST', { playerId: 'host-id-1', name: 'Host' }, { mode: 'block4', timer: 0 }, () => {}, {
+      ...timing,
+      hostGraceMs: 1_000,
+    });
+    room.join('friend-id-1', 'Sam');
+    room.setConnected('host-id-1', false);
+    vi.advanceTimersByTime(999);
+    expect(room.viewFor('friend-id-1').isHost).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(room.viewFor('friend-id-1').isHost).toBe(true);
+    expect(room.viewFor('host-id-1').isHost).toBe(false);
+  });
+
+  it('a host who comes back in time stays the host', () => {
+    const room = new Room('HOST', { playerId: 'host-id-1', name: 'Host' }, { mode: 'block4', timer: 0 }, () => {}, {
+      ...timing,
+      hostGraceMs: 1_000,
+    });
+    room.join('friend-id-1', 'Sam');
+    room.setConnected('host-id-1', false);
+    vi.advanceTimersByTime(500);
+    room.setConnected('host-id-1', true);
+    vi.advanceTimersByTime(5_000);
+    expect(room.viewFor('host-id-1').isHost).toBe(true);
+  });
+
+  it('a host alone in the room keeps it while offline', () => {
+    const room = new Room('HOST', { playerId: 'host-id-1', name: 'Host' }, { mode: 'block4', timer: 0 }, () => {}, {
+      ...timing,
+      hostGraceMs: 1_000,
+    });
+    room.join('friend-id-1', 'Sam');
+    room.setConnected('friend-id-1', false);
+    room.setConnected('host-id-1', false);
+    vi.advanceTimersByTime(5_000);
+    expect(room.viewFor('host-id-1').isHost).toBe(true);
+  });
+
+  it('unknown game modes are refused, even ones that look like built-in names', () => {
+    expect(() => new Room('BAD1', { playerId: 'host-id-1', name: 'H' }, { mode: 'toString' as never, timer: 0 }, () => {}, timing)).toThrow(/Unknown game/);
+    const { room } = makeRoom();
+    expect(() => room.updateSettings('host-id-1', { mode: '__proto__' as never, timer: 0 })).toThrow(/Unknown game/);
+    expect(room.mode).toBe('block4');
+  });
+});
+
+describe('moves from the network', () => {
+  it('junk moves are refused and the game carries on', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    const g = room.game!;
+    const seat = g.current;
+    const pid = seat === 0 ? 'host-id-1' : seat === 1 ? 'friend-id-1' : null;
+    const who = pid ?? 'host-id-1';
+    const me = room.seatOf(who)!;
+    for (const junk of [
+      null,
+      'pass',
+      { type: 'explode', player: me },
+      { type: 'play', player: me, tile: [9, 9], end: 'left' },
+      { type: 'play', player: me, tile: [1, 2], end: 'middle' },
+      { type: 'play', player: '0', tile: 'xx', end: 'left' },
+    ]) {
+      expect(() => room.act(who, junk)).toThrow();
+    }
+    expect(room.game).toBe(g);
+  });
+
+  it('only the fields a move needs are kept', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    for (let i = 0; i < 20 && room.seatOf('host-id-1') !== room.game!.current; i++) vi.advanceTimersByTime(timing.botPlayMs);
+    const g = room.game!;
+    if (g.current !== 0 || g.phase !== 'playing') return; // round ended before our turn; nothing to check
+    const moves = legalMoves(g, 0);
+    const raw = moves.length
+      ? { type: 'play', player: 0, tile: moves[0]!.tile, end: moves[0]!.end, extra: 'x'.repeat(1000) }
+      : { type: canDraw(g, 0) ? 'draw' : 'pass', player: 0, extra: 'x'.repeat(1000) };
+    room.act('host-id-1', raw);
+    const stored = room.game!.actions.find((a) => a.player === 0)!;
+    expect(stored).toBeDefined();
+    expect(JSON.stringify(stored)).not.toContain('extra');
+  });
 });
 
 describe('playing', () => {
@@ -165,10 +252,17 @@ describe('playing', () => {
   });
 
   it('the turn clock plays for you when it runs out', () => {
-    const { room } = makeRoom('block4', 15);
-    room.start('host-id-1');
-    // Let bots play until it's the host's turn.
-    for (let i = 0; i < 20 && room.game!.current !== 0; i++) vi.advanceTimersByTime(timing.botPlayMs);
+    // Deal until the host's first turn has a tile to play (with nothing to play, the
+    // game passes for you at once and the clock never starts).
+    let room!: Room;
+    for (let tries = 0; tries < 50; tries++) {
+      room = makeRoom('block4', 15).room;
+      room.start('host-id-1');
+      // Let bots play until it's the host's turn.
+      for (let i = 0; i < 20 && room.game!.current !== 0; i++) vi.advanceTimersByTime(timing.botPlayMs);
+      if (room.game!.current === 0 && legalMoves(room.game!, 0).length > 0) break;
+      room.dispose();
+    }
     expect(room.game!.current).toBe(0);
     expect(room.viewFor('host-id-1').turnRemainingMs).toBeGreaterThan(14_000);
     const tilesBefore = room.game!.hands[0]!.length;
@@ -253,9 +347,15 @@ describe('playing', () => {
   });
 
   it("taking over a bot's seat on its turn hands the turn to you, not the bot", () => {
-    const { room } = makeRoom('block4', 0);
-    room.start('host-id-1');
-    for (let i = 0; i < 20 && room.game!.current === 0; i++) humanMove(room, 'host-id-1');
+    // Deal until the bot's seat has a tile to play (with nothing to play, it passes at once).
+    let room!: Room;
+    for (let tries = 0; tries < 50; tries++) {
+      room = makeRoom('block4', 0).room;
+      room.start('host-id-1');
+      for (let i = 0; i < 20 && room.game!.current === 0; i++) humanMove(room, 'host-id-1');
+      if (legalMoves(room.game!, room.game!.current).length > 0) break;
+      room.dispose();
+    }
     const seat = room.game!.current;
     expect(room.seats[seat]!.kind).toBe('bot');
     // A friend joins (watching), then takes over the bot whose turn it is.
@@ -431,9 +531,16 @@ describe('running out of time', () => {
   });
 
   it("taking over a bot's seat on its turn gives you a full clock", () => {
-    const { room } = makeRoom('block4', 30);
-    room.start('host-id-1');
-    for (let i = 0; i < 20 && room.seats[room.game!.current]!.kind !== 'bot'; i++) humanMove(room, 'host-id-1');
+    // Deal until the bot's seat has a tile to play (with nothing to play, the turn passes
+    // at once and there is no clock to check).
+    let room!: Room;
+    for (let tries = 0; tries < 50; tries++) {
+      room = makeRoom('block4', 30).room;
+      room.start('host-id-1');
+      for (let i = 0; i < 20 && room.seats[room.game!.current]!.kind !== 'bot'; i++) humanMove(room, 'host-id-1');
+      if (legalMoves(room.game!, room.game!.current).length > 0) break;
+      room.dispose();
+    }
     const botSeat = room.game!.current;
     room.join('watcher-id-1', 'Wes');
     vi.advanceTimersByTime(Math.min(timing.botPlayMs, timing.botDrawMs) - 10);

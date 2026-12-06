@@ -9,11 +9,23 @@ let noiseBuffer: AudioBuffer | null = null;
 let muted = typeof localStorage !== 'undefined' && localStorage.getItem(MUTE_KEY) === '1';
 const listeners = new Set<(m: boolean) => void>();
 
+/** A running audio context keeps the phone's sound hardware awake: let it sleep between sounds. */
+const SLEEP_AFTER_MS = 6000;
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+function sleepSoon() {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => {
+    if (ctx?.state === 'running') void ctx.suspend();
+  }, SLEEP_AFTER_MS);
+}
+
 function audio(): AudioContext | null {
   if (muted) return null;
   try {
     if (!ctx) ctx = new AudioContext();
+    // Sounds scheduled while it wakes up play as soon as it's running.
     if (ctx.state === 'suspended') void ctx.resume();
+    sleepSoon();
     return ctx;
   } catch {
     return null;
@@ -34,6 +46,7 @@ export function isMuted() {
 
 export function setMuted(m: boolean) {
   muted = m;
+  if (m && ctx?.state === 'running') void ctx.suspend();
   localStorage.setItem(MUTE_KEY, m ? '1' : '0');
   if (!m) audio();
   listeners.forEach((fn) => fn(m));

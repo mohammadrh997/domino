@@ -181,6 +181,8 @@ function applyRule(state: GameState, action: Action): GameState {
       return draw(state, action.player);
     case 'pass':
       return pass(state, action.player);
+    default:
+      throw new IllegalActionError('Unknown move');
   }
 }
 
@@ -364,13 +366,18 @@ export function autoAction(state: GameState, rng: Rng = Math.random): Action {
 
 /**
  * Time ran out: finish the current player's turn for them.
- * Draws until a tile fits (Draw mode), then plays a random valid tile; passes if nothing fits.
+ * Draws until a tile fits (Draw mode), then plays a tile; passes if nothing fits. `choose` picks
+ * each step (a random valid tile unless given: the game passes a bot's choice).
  */
-export function resolveTimeout(state: GameState, rng: Rng = Math.random): GameState {
+export function resolveTimeout(
+  state: GameState,
+  rng: Rng = Math.random,
+  choose: (s: GameState) => Action = (s) => autoAction(s, rng),
+): GameState {
   const player = state.current;
   let s = state;
   while (s.phase === 'playing' && s.current === player) {
-    const action = autoAction(s, rng);
+    const action = choose(s);
     s = applyAction(s, action);
     if (action.type !== 'draw') break;
   }

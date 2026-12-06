@@ -1181,6 +1181,10 @@ button {
 .thinking i:nth-child(3) {
   animation-delay: 0.3s;
 }
+/* Hidden dots don't blink: no animation running for nothing on every seat. */
+.thinking.thinking-off i {
+  animation: none;
+}
 @keyframes blink {
   0%,
   100% {

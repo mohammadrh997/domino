@@ -344,6 +344,8 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     local.current = null;
     localMeter.current?.source.disconnect();
     localMeter.current = null;
+    // Nothing left to measure: let the audio hardware sleep (joining again wakes it).
+    if (ctx.current?.state === 'running') void ctx.current.suspend();
     setJoined(false);
     setSpeaking(new Set());
     if (viewRef.current) getSocket().emit('voice:set', { on: false, muted: false });

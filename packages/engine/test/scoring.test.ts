@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, playerView, resolveTimeout, mulberry32, legalMoves, canPass } from '../src';
+import { applyAction, playerView, resolveTimeout, mulberry32, legalMoves, canPass, IllegalActionError, type Action } from '../src';
 import { setup } from './helpers';
 
 describe('going out (domino)', () => {
@@ -213,4 +213,22 @@ describe('turn timer', () => {
     expect(n.current).toBe(1);
     expect(n.line).toHaveLength(1);
   });
+  it('plays the move it is given to choose', () => {
+    const s = setup({
+      mode: 'block4',
+      hands: [[[6, 1], [6, 2], [0, 0]], [[0, 1]], [[0, 2]], [[0, 3]]],
+      line: [[6, 6]],
+    });
+    const n = resolveTimeout(s, mulberry32(1), (st) => {
+      const m = legalMoves(st, 0).find((x) => x.tile[0] === 2 || x.tile[1] === 2)!;
+      return { type: 'play', player: 0, tile: m.tile, end: m.end };
+    });
+    expect(n.line.some((p) => p.tile[0] === 2 || p.tile[1] === 2)).toBe(true);
+  });
+
+  it('an unknown kind of move is refused', () => {
+    const s = setup({ mode: 'block4', hands: [[[0, 0]], [[6, 1]], [[0, 2]], [[0, 3]]], line: [[6, 6]] });
+    expect(() => applyAction(s, { type: 'explode', player: 0 } as unknown as Action)).toThrow(IllegalActionError);
+  });
 });
+

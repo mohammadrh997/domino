@@ -34,6 +34,8 @@ export interface RoomTiming {
   autoPassMs: number;
   /** Extra wait before the first tile of a round, while the deal animation plays. */
   dealMs?: number;
+  /** How long the host may be offline before someone who's here becomes host. */
+  hostGraceMs?: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
@@ -42,6 +44,7 @@ export const DEFAULT_TIMING: RoomTiming = {
   disconnectGraceMs: 20_000,
   autoPassMs: 1_100,
   dealMs: 1_000,
+  hostGraceMs: 30_000,
 };
 
 interface Seat {
@@ -96,6 +99,8 @@ export class Room {
   private logId = 1;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Running while the host is offline: when it fires, someone who's here takes over. */
+  private hostTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   /** Turns in a row each seat let the clock run out on. */
   private strikes = new Map<number, number>();
@@ -113,7 +118,7 @@ export class Room {
     private readonly onChange: (room: Room) => void = () => {},
     private readonly timing: RoomTiming = DEFAULT_TIMING,
   ) {
-    this.mode = settings.mode;
+    this.mode = validMode(settings.mode);
     this.timer = validTimer(settings.timer);
     this.bots = validBots(settings.bots, 'hard');
     this.hostId = host.playerId;
@@ -223,13 +228,50 @@ export class Room {
     if (this.game) this.schedule(); // if it was their turn, the bot plays now
   }
 
-  /** The host left: someone at the table takes over, or else a watcher. */
-  private passHost(leaving: string): void {
-    if (this.hostId !== leaving) return;
-    const next = this.humans()[0]?.playerId ?? this.watchers[0]?.playerId;
-    if (!next) return;
+  /**
+   * The host left (or stayed offline too long): someone else takes over. Someone who's here first,
+   * at the table before watchers. Returns whether the host changed.
+   */
+  private passHost(leaving: string): boolean {
+    if (this.hostId !== leaving) return false;
+    const others = this.members().filter((m) => m.playerId !== leaving);
+    const next = (others.find((m) => m.connected) ?? others[0])?.playerId;
+    if (!next) return false;
     this.hostId = next;
     this.hostMuted.delete(next); // nobody could unmute the host
+    if (this.hostTimer) clearTimeout(this.hostTimer);
+    this.hostTimer = null;
+    return true;
+  }
+
+  /** Keep the host's controls with someone who's here: an offline host hands over after a while. */
+  private watchHost(): void {
+    const host = this.members().find((m) => m.playerId === this.hostId);
+    if (!host || host.connected || this.disposed) {
+      if (this.hostTimer) clearTimeout(this.hostTimer);
+      this.hostTimer = null;
+      return;
+    }
+    if (this.hostTimer) return; // already counting from when they dropped
+    this.hostTimer = setTimeout(
+      () =>
+        this.safely(() => {
+          this.hostTimer = null;
+          const now = this.members().find((m) => m.playerId === this.hostId);
+          const someoneHere = this.members().some((m) => m.connected && m.playerId !== this.hostId);
+          if (!now || now.connected || !someoneHere) return;
+          const before = this.hostId;
+          if (this.passHost(before)) {
+            this.addLog(`${this.nameOf(this.hostId)} is the host now`);
+            this.changed();
+          }
+        }),
+      this.timing.hostGraceMs ?? 30_000,
+    );
+  }
+
+  private nameOf(playerId: string): string {
+    return this.humans().find((s) => s.playerId === playerId)?.name ?? this.watcherOf(playerId)?.name ?? '';
   }
 
   setConnected(playerId: string, connected: boolean): void {
@@ -416,8 +458,8 @@ export class Room {
   updateSettings(playerId: string, settings: { mode: Mode; timer: number; bots?: BotLevel }): void {
     this.requireHost(playerId);
     if (this.game) throw new RoomError('The game has started');
-    if (!(settings.mode in MODES)) throw new RoomError('Unknown game');
-    const size = MODES[settings.mode].players;
+    const mode = validMode(settings?.mode);
+    const size = MODES[mode].players;
     const humans = this.humans();
     if (humans.length > size) throw new RoomError(`There are ${humans.length} players; ${size}-player games need fewer`);
     if (size !== this.seats.length) {
@@ -435,9 +477,9 @@ export class Room {
       }
       this.seats = next;
     }
-    this.mode = settings.mode;
-    this.timer = validTimer(settings.timer);
-    this.bots = validBots(settings.bots, this.bots);
+    this.mode = mode;
+    this.timer = validTimer(settings?.timer);
+    this.bots = validBots(settings?.bots, this.bots);
     this.changed();
   }
 
@@ -473,10 +515,12 @@ export class Room {
     this.changed();
   }
 
-  act(playerId: string, action: Action): void {
+  /** A move from a player's page. It's rebuilt from the known fields, so nothing else gets stored or sent on. */
+  act(playerId: string, raw: unknown): void {
     const seat = this.seatOf(playerId);
     if (seat === null) throw new RoomError('You are not in this room');
     if (!this.game) throw new RoomError('The game has not started');
+    const action = cleanAction(raw);
     if (action.player !== seat) throw new RoomError('That is not your seat');
     this.strikes.delete(seat); // they're here and playing: a normal clock again
     this.apply(action);
@@ -526,7 +570,9 @@ export class Room {
     const before = this.game!;
     let after: GameState;
     try {
-      after = auto ? resolveTimeout(before) : applyAction(before, action);
+      // Out of time: play for them as a sensible player would (not a random tile that might
+      // leave their partner stuck).
+      after = auto ? resolveTimeout(before, Math.random, (s) => botAction(s, Math.random, 'normal')) : applyAction(before, action);
     } catch (e) {
       throw new RoomError((e as Error).message);
     }
@@ -629,7 +675,7 @@ export class Room {
       this.botTakesOver(player);
       return;
     }
-    // `auto` makes apply() run resolveTimeout: draw if needed, then a random valid tile.
+    // `auto` makes apply() run resolveTimeout: draw if needed, then the tile a Normal bot would play.
     this.apply({ type: 'pass', player }, true);
   }
 
@@ -651,6 +697,8 @@ export class Room {
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
+    if (this.hostTimer) clearTimeout(this.hostTimer);
+    this.hostTimer = null;
   }
 
   // -------------------------------------------------------------------------
@@ -710,18 +758,41 @@ export class Room {
 
   private changed(): void {
     this.lastActivity = Date.now();
+    this.watchHost();
     if (!this.disposed) this.onChange(this);
   }
 }
 
+
+/** A move as a page sent it, checked field by field and copied into a fresh object. */
+function cleanAction(raw: unknown): Action {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const player = Number(a.player);
+  if (!Number.isInteger(player)) throw new RoomError('Unknown move');
+  if (a.type === 'draw' || a.type === 'pass') return { type: a.type, player };
+  if (a.type !== 'play') throw new RoomError('Unknown move');
+  const t = Array.isArray(a.tile) ? a.tile : [];
+  const pip = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 6 ? (v as number) : null);
+  const x = pip(t[0]);
+  const y = pip(t[1]);
+  if (t.length !== 2 || x === null || y === null) throw new RoomError('Unknown tile');
+  if (a.end !== 'left' && a.end !== 'right') throw new RoomError('Unknown end');
+  return { type: 'play', player, tile: [x, y], end: a.end };
+}
+
+/** One of the games we have. Only the table's own keys count (not "toString" and the like). */
+function validMode(mode: unknown): Mode {
+  if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new RoomError('Unknown game');
+  return mode as Mode;
+}
 
 /** A known bot level, or `fallback`. */
 function validBots(level: unknown, fallback: BotLevel): BotLevel {
   return (BOT_LEVELS as unknown[]).includes(level) ? (level as BotLevel) : fallback;
 }
 
-function validTimer(t: number): number {
-  return (TIMER_CHOICES as readonly number[]).includes(t) ? t : 30;
+function validTimer(t: unknown): number {
+  return (TIMER_CHOICES as readonly unknown[]).includes(t) ? (t as number) : 30;
 }
 
 function escape(s: string): string {

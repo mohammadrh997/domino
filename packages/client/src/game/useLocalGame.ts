@@ -127,7 +127,7 @@ export function useLocalGame(settings: Settings) {
     const t = setTimeout(() => {
       const before = stateRef.current;
       if (before.phase !== 'playing' || before.current !== HUMAN) return;
-      const after = resolveTimeout(before);
+      const after = resolveTimeout(before, Math.random, (s) => botAction(s, Math.random, 'normal'));
       const played = after.line.find((t) => t.order === before.line.length && t.player === HUMAN);
       const drew = after.boneyard.length < before.boneyard.length;
       const what = played

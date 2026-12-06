@@ -1,6 +1,6 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type Server as HttpServer } from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { Server, type Socket } from 'socket.io';
 import {
   normalizeCode,
@@ -41,7 +41,16 @@ export function startServer(opts: ServerOptions = {}) {
   /** The live socket for each player (the newest tab wins). */
   const socketOfPlayer = new Map<string, ClientSocket>();
 
-  const http = createServer((req, res) => serveStatic(opts.staticDir, req.url ?? '/', res));
+  const http = createServer((req, res) => {
+    // Nothing a web request sends may take the game server down.
+    try {
+      serveStatic(opts.staticDir, req.url ?? '/', res);
+    } catch (e) {
+      console.error(e);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
   const io: IO = new Server(http, {
     cors: { origin: opts.corsOrigin ?? '*' },
     pingInterval: 10_000,
@@ -112,9 +121,10 @@ export function startServer(opts: ServerOptions = {}) {
 
     socket.on('room:create', (p, ack) =>
       handle(ack, () => {
-        leaveCurrentRoom(playerId);
         const code = newCode();
-        const r = new Room(code, { playerId, name: p.name }, { mode: p.mode, timer: p.timer, bots: p.bots }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        // Made first: if the settings are refused, you stay in the room you're in.
+        const r = new Room(code, { playerId, name: String(p?.name ?? '') }, { mode: p?.mode, timer: p?.timer, bots: p?.bots }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        leaveCurrentRoom(playerId);
         rooms.set(code, r);
         roomOfPlayer.set(playerId, code);
         broadcast(r);
@@ -124,11 +134,12 @@ export function startServer(opts: ServerOptions = {}) {
 
     socket.on('room:join', (p, ack) =>
       handle(ack, () => {
-        const code = normalizeCode(p.code ?? '');
+        const code = normalizeCode(String(p?.code ?? ''));
         const r = rooms.get(code);
         if (!r) throw new RoomError(`No room with code ${code || '?'}`);
+        // In first, then out of the old room: if this one is full, you keep the one you had.
+        const seat = r.join(playerId, String(p?.name ?? ''), !!p?.rejoin);
         if (roomOfPlayer.get(playerId) !== code) leaveCurrentRoom(playerId);
-        const seat = r.join(playerId, p.name ?? '', !!p.rejoin);
         roomOfPlayer.set(playerId, code);
         return { seat };
       }),
@@ -157,7 +168,7 @@ export function startServer(opts: ServerOptions = {}) {
     socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
     socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
     socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));
-    socket.on('game:action', (p, ack) => handle(ack, () => (room().act(playerId, p.action), {})));
+    socket.on('game:action', (p, ack) => handle(ack, () => (room().act(playerId, p?.action), {})));
     socket.on('game:again', (ack) => handle(ack, () => (room().playAgain(playerId), {})));
     socket.on('game:ready', () => handle(undefined, () => (room().markReady(playerId), {})));
     socket.on('game:react', (p) =>
@@ -267,9 +278,16 @@ function serveStatic(dir: string | undefined, url: string, res: import('node:htt
     return;
   }
   const root = resolve(dir);
-  const path = decodeURIComponent(url.split('?')[0] ?? '/');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.split('?')[0] ?? '/');
+  } catch {
+    // A broken address (say "/%"): answer it, don't let the error take the server down.
+    res.writeHead(400, { 'content-type': 'text/plain' }).end('Bad address');
+    return;
+  }
   let file = normalize(join(root, path));
-  if (!file.startsWith(root)) {
+  if (file !== root && !file.startsWith(root + sep)) {
     res.writeHead(403).end();
     return;
   }
@@ -277,5 +295,7 @@ function serveStatic(dir: string | undefined, url: string, res: import('node:htt
   const type = TYPES[extname(file)] ?? 'application/octet-stream';
   const cache = file.includes(`${join(root, 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
   res.writeHead(200, { 'content-type': type, 'cache-control': cache });
-  createReadStream(file).pipe(res);
+  createReadStream(file)
+    .on('error', () => res.destroy()) // the file went away mid-read: just drop this answer
+    .pipe(res);
 }

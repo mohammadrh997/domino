@@ -182,7 +182,9 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
   const newestTile = line.find((t) => t.order === newest);
 
   // Put the name tag beside the last tile, on the side of the player who played it. Measured from
-  // the tile's resting place (its outer group), not the sliding one.
+  // the tile's resting place (its outer group), not the sliding one. Measuring makes the browser
+  // work out the layout there and then, so only when the tile, the size or the view changed (not
+  // on every update, like someone starting to talk).
   const lastRef = useRef<SVGGElement>(null);
   const [tag, setTag] = useState<LastTag | null>(null);
   useLayoutEffect(() => {
@@ -219,7 +221,7 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
         ? prev
         : next,
     );
-  });
+  }, [newest, newestTile?.player, names[newestTile?.player ?? -1], size.w, size.h, viewBox, me, players]);
 
   return (
     <div className="board" ref={ref}>
