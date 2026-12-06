@@ -333,7 +333,7 @@ describe('playing', () => {
   });
 
   it('if you leave on your turn, the bot replacing you plays right away', () => {
-    const { room } = makeRoom('block4', 60);
+    const { room } = makeRoom('block4', 45);
     room.join('friend-id-1', 'Sam');
     room.start('host-id-1');
     // Bots play until it's a human's turn.

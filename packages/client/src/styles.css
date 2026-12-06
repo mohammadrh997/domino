@@ -78,8 +78,9 @@ body::before {
     radial-gradient(ellipse 95% 85% at 50% 42%, transparent 45%, rgba(0, 0, 0, 0.55) 100%),
     /* a warm lamp hanging over the table */
     radial-gradient(ellipse 60% 45% at 50% 38%, rgba(255, 190, 110, 0.13), rgba(255, 170, 90, 0.04) 55%, transparent 75%),
-    var(--grain),
-    linear-gradient(180deg, var(--walnut-1), var(--walnut-0));
+    /* a dark, richly figured walnut tabletop */
+    url('./assets/wood-dark.jpg') center / cover no-repeat,
+    #24140a;
 }
 
 button {
@@ -1915,9 +1916,48 @@ button {
   position: fixed;
 }
 
-/* Narrow screens: the result docks over the bottom of the felt. */
+/* Between rounds: the result and the step bar float just above your hand, over the table, so
+   neither the table nor your tiles move. */
+.round-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.6rem);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.6rem;
+  pointer-events: none;
+}
+.round-pop > * {
+  pointer-events: auto;
+}
+.round-pop .round-card {
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 228, 180, 0.3);
+}
+.round-pop .replay-bar {
+  margin: 0;
+  padding: 0.3rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(20, 11, 5, 0.82);
+  border: 1px solid rgba(216, 180, 106, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  max-width: 100%;
+}
+/* On a phone the emoji and voice buttons sit on the tray's edge: float clear of them. */
+@media (max-width: 560px) {
+  .round-pop {
+    bottom: calc(100% + 1.5rem);
+  }
+}
+
 .round-card-compact {
-  margin: 0.1rem auto 0.5rem;
+  margin: 0 auto;
   width: min(100%, 420px);
   padding: 0.6rem 0.8rem 0.7rem;
   display: grid;
@@ -1961,9 +2001,9 @@ button {
 .round-card-compact .round-card-why {
   grid-column: 1;
 }
-/* The result replaces the status line under it. */
+/* The result takes over from the status line; its space stays, so the hand doesn't move. */
 .game-round-over .me-bar {
-  display: none;
+  visibility: hidden;
 }
 
 /* The score sheet: a cream score pad with ruled lines. */
@@ -2796,9 +2836,14 @@ button {
   .status {
     text-align: left;
   }
+  /* Seven tiles across a narrow screen: every pixel of padding goes to the tiles instead. */
+  .me {
+    padding-left: max(0.3rem, env(safe-area-inset-left));
+    padding-right: max(0.3rem, env(safe-area-inset-right));
+  }
   .hand {
-    --hand-gap: 4px;
-    padding: 10px 6px 6px;
+    --hand-gap: 3px;
+    padding: 10px 4px 6px;
   }
   .drag-tile {
     width: 50px;
@@ -2942,7 +2987,6 @@ button {
     bottom: calc(100% + 1.2rem);
   }
   .round-card-compact {
-    margin: 0.1rem auto 0.2rem;
     padding: 0.35rem 0.7rem 0.4rem;
   }
   .round-card-compact .round-card-title {

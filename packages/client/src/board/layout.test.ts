@@ -51,6 +51,26 @@ describe('board layout', () => {
     });
   }
 
+  it('a double straight after a corner sits centred across the corner tile', () => {
+    let seen = 0;
+    for (const halfWidth of [3, 6, 9]) {
+      for (const line of all) {
+        const opener = line.reduce((best, t, i) => (t.order < line[best]!.order ? i : best), 0);
+        const byIndex = new Map(layoutLine(line, halfWidth).map((p) => [p.index, p]));
+        for (const p of byIndex.values()) {
+          const t = line[p.index]!;
+          if (t.left !== t.right || p.rotate !== -90 || p.index === opener) continue;
+          // The tile before it, towards the opener, is the corner it follows.
+          const before = byIndex.get(p.index > opener ? p.index - 1 : p.index + 1)!;
+          if (before.rotate !== 0 || before.cy === p.cy) continue; // not after a corner
+          seen++;
+          expect(p.cx).toBeCloseTo(before.cx);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it('touching halves of neighbouring tiles show the same number', () => {
     // Centre of each half in board units, with the pip shown there.
     const halves = (p: TilePosition) =>

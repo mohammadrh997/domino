@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { normalizeCode } from '@domino/engine';
+import { normalizeCode, TIMER_CHOICES } from '@domino/engine';
 import { Lobby } from './Lobby';
 import { LocalGame } from './game/LocalGame';
 import type { Settings } from './game/useLocalGame';
@@ -13,7 +13,14 @@ const STORAGE_KEY = 'domino.settings';
 function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '');
-    if (s && (s.mode === 'draw2' || s.mode === 'block4')) return { name: '', timer: 30, bots: 'normal', ...s };
+    if (s && (s.mode === 'draw2' || s.mode === 'block4')) {
+      const out: Settings = { name: '', timer: 30, bots: 'normal', ...s };
+      // A clock that's no longer offered (the old 60s) becomes the nearest one there is.
+      if (!(TIMER_CHOICES as readonly number[]).includes(out.timer)) {
+        out.timer = TIMER_CHOICES.reduce((a, b) => (Math.abs(b - out.timer) < Math.abs(a - out.timer) ? b : a));
+      }
+      return out;
+    }
   } catch {
     /* first visit */
   }

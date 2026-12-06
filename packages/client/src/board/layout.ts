@@ -111,6 +111,16 @@ function layoutArm(tiles: ArmTile[], start: number, side: 1 | -1, halfWidth: num
       continue;
     }
 
+    if (afterTurn && isDouble(t)) {
+      // A double straight after a corner lies across the corner tile's end, centred on it (a T),
+      // so both its halves meet the corner tile, not just one.
+      const cx = cursor + dir * 0.5; // the corner tile's centre, along the row
+      out.push({ index, cx, cy: rowY, rotate: -90, top: near, bottom: far });
+      cursor = cx + dir;
+      afterTurn = false;
+      continue;
+    }
+
     if (crosswise) {
       out.push({ index, cx: cursor + dir * 0.5, cy: rowY, rotate: 0, top: near, bottom: far });
     } else {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { End, PlacedTile } from '@domino/engine';
-import { boundsOf, layoutLine, type TilePosition } from './layout';
+import { boundsOf, layoutLine, overlaps, rectOf, type Rect, type TilePosition } from './layout';
 import { TileFace } from './TileFace';
 
 export interface Ghost {
@@ -75,7 +75,11 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
   // each side is usually enough for a whole round.
   const portrait = size.h > size.w * 1.1;
   const aspect = portrait ? size.h / size.w : size.w / size.h;
-  const halfWidth = Math.max(5, Math.min(10, Math.round(aspect * 6)));
+  // On a phone held upright the board is narrow, so the line turns sooner and the tiles are drawn
+  // bigger (about 1.3 times what a 10-unit row would give).
+  const halfWidth = portrait
+    ? Math.max(5, Math.min(8, Math.round(aspect * 3.7)))
+    : Math.max(5, Math.min(10, Math.round(aspect * 6)));
 
   const positions = useMemo(() => layoutLine(line, halfWidth), [line, halfWidth]);
 
@@ -181,17 +185,20 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
   const newest = line.reduce((m, t) => Math.max(m, t.order), -1);
   const newestTile = line.find((t) => t.order === newest);
 
-  // Put the name tag beside the last tile, on the side of the player who played it. Measured from
-  // the tile's resting place (its outer group), not the sliding one. Measuring makes the browser
-  // work out the layout there and then, so only when the tile, the size or the view changed (not
-  // on every update, like someone starting to talk).
+  // Put the name tag beside the last tile, on the side of the player who played it, unless a tile
+  // or a spot you can play on is there: then the next free side (it must never hide a tile).
+  // Measured from the tile's resting place (its outer group), not the sliding one. Measuring makes
+  // the browser work out the layout there and then, so only when the tiles, the play spots, the
+  // size or the view changed (not on every update, like someone starting to talk).
   const lastRef = useRef<SVGGElement>(null);
+  const rootRef = useRef<SVGGElement>(null);
   const [tag, setTag] = useState<LastTag | null>(null);
   useLayoutEffect(() => {
     const g = lastRef.current;
     const box = ref.current?.getBoundingClientRect();
     const ctm = g?.getScreenCTM();
-    if (!g || !box || !ctm || !newestTile) {
+    const rootCtm = rootRef.current?.getScreenCTM();
+    if (!g || !box || !ctm || !rootCtm || !newestTile) {
       setTag((prev) => (prev ? null : prev));
       return;
     }
@@ -204,12 +211,46 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
     const xs = corners.map((c) => c.x - box.left);
     const ys = corners.map((c) => c.y - box.top);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const [sx, sy] = seatDirection(newestTile.player, me, players);
+    // Every other tile and every spot you can play on, on screen.
+    const onScreen = (r: Rect): Rect => {
+      const pts = [
+        [r.x0, r.y0],
+        [r.x1, r.y0],
+        [r.x1, r.y1],
+        [r.x0, r.y1],
+      ].map(([x, y]) => new DOMPoint(x, y).matrixTransform(rootCtm));
+      const px = pts.map((q) => q.x - box.left);
+      const py = pts.map((q) => q.y - box.top);
+      return { x0: Math.min(...px), y0: Math.min(...py), x1: Math.max(...px), y1: Math.max(...py) };
+    };
+    const blockers = [
+      ...positions.filter((p) => line[p.index] !== newestTile).map((p) => onScreen(rectOf(p))),
+      ...ghostPositions.map((gp) => onScreen(rectOf(gp.pos))),
+    ];
+
+    const name = names[newestTile.player] ?? '';
+    // About the size the tag will take (0.72rem bold, with its padding and border).
+    const tagW = Math.min(128, name.length * 7.2 + 18);
+    const tagH = 18;
     const gap = 3;
-    const side = sy > 0 ? 'bottom' : sy < 0 ? 'top' : sx > 0 ? 'right' : 'left';
-    const x = side === 'left' ? x0 - gap : side === 'right' ? x1 + gap : (x0 + x1) / 2;
-    const y = side === 'top' ? y0 - gap : side === 'bottom' ? y1 + gap : (y0 + y1) / 2;
-    const next: LastTag = { order: newest, name: names[newestTile.player] ?? '', x, y, side };
+    const placeAt = (side: LastTag['side']) => {
+      const x = side === 'left' ? x0 - gap : side === 'right' ? x1 + gap : (x0 + x1) / 2;
+      const y = side === 'top' ? y0 - gap : side === 'bottom' ? y1 + gap : (y0 + y1) / 2;
+      const rx0 = side === 'left' ? x - tagW : side === 'right' ? x : x - tagW / 2;
+      const ry0 = side === 'top' ? y - tagH : side === 'bottom' ? y : y - tagH / 2;
+      const r = { x0: rx0, y0: ry0, x1: rx0 + tagW, y1: ry0 + tagH };
+      const inside = r.x0 >= 0 && r.y0 >= 0 && r.x1 <= box.width && r.y1 <= box.height;
+      const hits = blockers.filter((b) => overlaps(r, b)).length;
+      return { x, y, side, cost: hits * 10 + (inside ? 0 : 5) };
+    };
+    // The player's own side first, then the sides beside it, then the far side.
+    const [sx, sy] = seatDirection(newestTile.player, me, players);
+    const own: LastTag['side'] = sy > 0 ? 'bottom' : sy < 0 ? 'top' : sx > 0 ? 'right' : 'left';
+    const opposite = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const;
+    const beside = own === 'top' || own === 'bottom' ? (['left', 'right'] as const) : (['top', 'bottom'] as const);
+    const order: LastTag['side'][] = [own, ...beside, opposite[own]];
+    const best = order.map(placeAt).reduce((a, b) => (b.cost < a.cost ? b : a));
+    const next: LastTag = { order: newest, name, x: best.x, y: best.y, side: best.side };
     // Only when something moved: a new object every render would render again, forever.
     setTag((prev) =>
       prev &&
@@ -221,13 +262,24 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
         ? prev
         : next,
     );
-  }, [newest, newestTile?.player, names[newestTile?.player ?? -1], size.w, size.h, viewBox, me, players]);
+  }, [
+    newest,
+    newestTile?.player,
+    names[newestTile?.player ?? -1],
+    size.w,
+    size.h,
+    viewBox,
+    me,
+    players,
+    positions,
+    ghostPositions,
+  ]);
 
   return (
     <div className="board" ref={ref}>
       {line.length === 0 && ghosts.length === 0 && <div className="board-empty">Waiting for the first tile…</div>}
       <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" className="board-svg">
-        <g transform={turn}>
+        <g transform={turn} ref={rootRef}>
           {positions.map((p) => {
             const t = line[p.index]!;
             const isNew = t.order === newest;

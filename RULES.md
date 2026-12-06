@@ -50,6 +50,6 @@ Nobody can move (and in Draw, the boneyard is empty).
 The first player/team to reach the target score (100 for 2 players, 150 for 4) wins.
 
 ## Turn timer
-- Set by the room creator: off / 15s / 30s / 60s (adjustable per game).
+- Set by the room creator: off / 15s / 30s / 45s (adjustable per game).
 - When time runs out, the game **plays a random valid tile** for that player.
 - If the player has no valid tile, it draws (Draw mode) or passes (Block mode) for them.

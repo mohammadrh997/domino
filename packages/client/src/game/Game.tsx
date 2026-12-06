@@ -693,34 +693,39 @@ export function Game({ c }: { c: GameController }) {
             ))}
           </div>
         )}
-        {roundOver && counted && <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />}
-        {roundOver && counted && replaySteps > 0 && (stepTo || replayed) && (
-          <div className="replay-bar">
-            {stepTo && (
-              <button
-                className="btn btn-small replay-btn"
-                onClick={() => goStep(shownStep - 1)}
-                disabled={shownStep === 0}
-                aria-label="One move back"
-              >
-                ◀ Back
-              </button>
-            )}
-            <span className="replay-caption" aria-live="polite">
-              <span className="replay-count">
-                {shownStep === 0 ? 'The deal' : `Move ${shownStep} of ${replaySteps}`}
-              </span>
-              {stepAction && <span className="replay-what"> · {describeStep(stepAction, names)}</span>}
-            </span>
-            {stepTo && (
-              <button
-                className="btn btn-small replay-btn"
-                onClick={() => goStep(shownStep + 1)}
-                disabled={shownStep >= replaySteps}
-                aria-label="One move forward"
-              >
-                Forward ▶
-              </button>
+        {/* Between rounds the result floats just above your hand, over the table: nothing moves. */}
+        {roundOver && counted && (
+          <div className="round-pop">
+            <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />
+            {replaySteps > 0 && (stepTo || replayed) && (
+              <div className="replay-bar">
+                {stepTo && (
+                  <button
+                    className="btn btn-small replay-btn"
+                    onClick={() => goStep(shownStep - 1)}
+                    disabled={shownStep === 0}
+                    aria-label="One move back"
+                  >
+                    ◀ Back
+                  </button>
+                )}
+                <span className="replay-caption" aria-live="polite">
+                  <span className="replay-count">
+                    {shownStep === 0 ? 'The deal' : `Move ${shownStep} of ${replaySteps}`}
+                  </span>
+                  {stepAction && <span className="replay-what"> · {describeStep(stepAction, names)}</span>}
+                </span>
+                {stepTo && (
+                  <button
+                    className="btn btn-small replay-btn"
+                    onClick={() => goStep(shownStep + 1)}
+                    disabled={shownStep >= replaySteps}
+                    aria-label="One move forward"
+                  >
+                    Forward ▶
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

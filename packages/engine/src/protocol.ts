@@ -4,7 +4,7 @@ import type { PlayerView } from './view';
 
 /** Messages between the game server and the browser. */
 
-export const TIMER_CHOICES = [0, 15, 30, 60] as const;
+export const TIMER_CHOICES = [0, 15, 30, 45] as const;
 
 /** Quick reactions a player can pop up over their seat. Only these are sent on. */
 export const REACTIONS = [
