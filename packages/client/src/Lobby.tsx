@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BOT_LEVELS, normalizeCode, TIMER_CHOICES, type BotLevel, type Mode } from '@domino/engine';
 import type { Settings } from './game/useLocalGame';
 import { TileSvg } from './board/TileFace';
+import { goFullscreen } from './fullscreen';
 import { useInstall } from './install';
 import { MODE_INFO } from './modes';
 import type { RoomStatus } from './net/useRoom';
@@ -65,7 +66,10 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
           <button
             className="btn btn-primary btn-big"
             disabled={busy || offline}
-            onClick={() => onJoin(inviteCode, settings())}
+            onClick={() => {
+              goFullscreen();
+              onJoin(inviteCode, settings());
+            }}
           >
             {offline ? 'Connecting…' : busy ? 'Joining…' : 'Join game'}
           </button>
@@ -122,7 +126,14 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
           </div>
         </fieldset>
 
-        <button className="btn btn-primary btn-big" disabled={busy || offline} onClick={() => onCreate(settings())}>
+        <button
+          className="btn btn-primary btn-big"
+          disabled={busy || offline}
+          onClick={() => {
+            goFullscreen();
+            onCreate(settings());
+          }}
+        >
           {offline ? 'Connecting to server…' : busy ? 'Creating…' : 'Create a room'}
         </button>
 
@@ -134,7 +145,10 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
           className="join-row"
           onSubmit={(e) => {
             e.preventDefault();
-            if (normalizeCode(code)) onJoin(normalizeCode(code), settings());
+            if (normalizeCode(code)) {
+              goFullscreen();
+              onJoin(normalizeCode(code), settings());
+            }
           }}
         >
           <input
@@ -151,7 +165,13 @@ export function Lobby({ initial, inviteCode, busy, status, onPractice, onCreate,
         </form>
 
         <div className="practice">
-          <button className="link-btn" onClick={() => onPractice(settings())}>
+          <button
+            className="link-btn"
+            onClick={() => {
+              goFullscreen();
+              onPractice(settings());
+            }}
+          >
             Practice against bots →
           </button>
           <div className="segmented segmented-small" role="group" aria-label="Bot difficulty">

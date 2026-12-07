@@ -27,6 +27,8 @@ if (typeof window !== 'undefined') {
 export function isInstalled(): boolean {
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
+    // Full screen counts only when the app opened that way, not a tab the game put in full screen.
+    (window.matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement) ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );
 }

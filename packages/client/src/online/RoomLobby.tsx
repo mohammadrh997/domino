@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BOT_LEVELS, TIMER_CHOICES, type Mode, type RoomView, type SeatView } from '@domino/engine';
 import { HostMenu } from '../game/HostMenu';
+import { goFullscreen } from '../fullscreen';
 import { SeatMic, VoiceButtons } from '../game/VoiceButtons';
 import type { RoomApi } from '../net/useRoom';
 import type { VoiceApi } from '../net/useVoice';
@@ -227,7 +228,13 @@ export function RoomLobby({
                 ))}
               </div>
             </fieldset>
-            <button className="btn btn-primary btn-big" onClick={() => run(room.start())}>
+            <button
+              className="btn btn-primary btn-big"
+              onClick={() => {
+                goFullscreen();
+                run(room.start());
+              }}
+            >
               Start game{empty > 0 ? ` (+${empty} bot${empty > 1 ? 's' : ''})` : ''}
             </button>
           </>
