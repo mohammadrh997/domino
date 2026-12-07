@@ -705,7 +705,7 @@ export function Game({ c }: { c: GameController }) {
                     disabled={shownStep === 0}
                     aria-label="One move back"
                   >
-                    ◀ Back
+                    ◀<span className="replay-word"> Back</span>
                   </button>
                 )}
                 <span className="replay-caption" aria-live="polite">
@@ -721,7 +721,7 @@ export function Game({ c }: { c: GameController }) {
                     disabled={shownStep >= replaySteps}
                     aria-label="One move forward"
                   >
-                    Forward ▶
+                    <span className="replay-word">Forward </span>▶
                   </button>
                 )}
               </div>

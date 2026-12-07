@@ -1952,10 +1952,69 @@ button {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
   max-width: 100%;
 }
-/* On a phone the emoji and voice buttons sit on the tray's edge: float clear of them. */
+/* A phone held upright: dropped onto the strip above your hand (the status line's place, empty
+   between rounds). The step bar is lowest, on the left, clear of the emoji and voice buttons
+   on the tray's edge; the result sits just above them. */
 @media (max-width: 560px) {
   .round-pop {
-    bottom: calc(100% + 1.5rem);
+    bottom: calc(100% - 1.4rem);
+  }
+  .round-pop .replay-bar {
+    align-self: flex-start;
+    max-width: calc(100% - 6.4rem);
+  }
+  /* Just the arrows, so the move caption has room. */
+  .round-pop .replay-word {
+    display: none;
+  }
+}
+/* A phone on its side has little height: one low row instead, Back/Forward on the left and the
+   result beside it, dropped onto the strip above your hand (the status line's place, empty
+   between rounds) and kept clear of the emoji and voice buttons on the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .round-pop {
+    bottom: calc(100% - 1.5rem);
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0 6.8rem 0 0.6rem;
+  }
+  .round-pop .replay-bar {
+    order: -1;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .round-pop .round-card-compact {
+    flex: 0 1 380px;
+    min-width: 0;
+    margin: 0;
+  }
+}
+/* On any phone the result card is slim: no title line, the button beside the result's two lines. */
+@media (max-width: 560px), (orientation: landscape) and (max-height: 520px) {
+  .round-pop .round-card-compact {
+    padding: 0.3rem 0.5rem 0.35rem 0.8rem;
+  }
+  .round-pop .round-card-compact .round-card-title {
+    display: none;
+  }
+  /* With the title gone, the button sits beside the result's two lines. */
+  .round-pop .round-card-compact .round-card-actions {
+    grid-row: 1 / span 2;
+  }
+  .round-pop .round-card-compact .verdict-text {
+    font-size: 0.95rem;
+  }
+  .round-pop .round-card-compact .verdict-points {
+    font-size: 1.2rem;
+  }
+  .round-pop .round-card-compact .round-card-why {
+    margin: 0;
+    font-size: 0.7rem;
+  }
+  .round-pop .round-card-compact .btn {
+    padding: 0.35rem 0.9rem;
   }
 }
 
