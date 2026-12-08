@@ -148,7 +148,7 @@ export function App() {
         onCreate={async (s) => {
           save(s);
           setBusy(true);
-          const r = await room.create(s.name, s.mode, s.timer);
+          const r = await room.create(s.name, s.mode, s.timer, true);
           setBusy(false);
           if (!r.ok) showError(r.error);
         }}

@@ -7,3 +7,4 @@ export * from './bot';
 export * from './replay';
 export * from './protocol';
 export * from './names';
+export * from './banter';

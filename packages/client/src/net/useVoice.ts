@@ -16,6 +16,10 @@ const SPEAK_LEVEL = 0.035;
 /** Keep the "talking" glow on through short pauses between words. */
 const SPEAK_HOLD_MS = 350;
 const METER_EVERY_MS = 100;
+const MIC: MediaStreamConstraints = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  video: false,
+};
 
 export type VoiceProblem = 'denied' | 'no-mic' | null;
 
@@ -308,16 +312,75 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     return () => clearInterval(id);
   }, [joined]);
 
+  /**
+   * Phones take the mic away (a phone call, another app, the screen locking): the calls stay up but
+   * send silence. Get the mic again and put it into every open call, without redoing the calls.
+   */
+  const recovering = useRef(false);
+  const recoverMic = useCallback(async () => {
+    const old = local.current;
+    if (!old || recovering.current) return;
+    if (old.getAudioTracks().some((t) => t.readyState === 'live')) return;
+    recovering.current = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(MIC);
+      if (local.current !== old) {
+        // Left voice meanwhile.
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
+      const track = stream.getAudioTracks()[0]!;
+      track.enabled = !mutedRef.current;
+      for (const p of peers.current.values()) {
+        for (const s of p.pc.getSenders()) if (s.track === null || s.track.kind === 'audio') await s.replaceTrack(track).catch(() => {});
+      }
+      local.current = stream;
+      localMeter.current?.source.disconnect();
+      if (ctx.current) localMeter.current = makeMeter(ctx.current, stream);
+      watchMic(stream);
+    } catch (e) {
+      // Not now (the phone call is still going, or the page is hidden): try again when it's back.
+      console.warn('Voice: could not get the mic back yet', e);
+    } finally {
+      recovering.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const recoverRef = useRef(recoverMic);
+  recoverRef.current = recoverMic;
+  const watchMic = (stream: MediaStream) => {
+    for (const t of stream.getAudioTracks()) t.onended = () => void recoverRef.current();
+  };
+
+  // Back to the page (unlocked, switched back from another app): the phone may have paused the
+  // sound, put the audio to sleep or taken the mic. Wake it all up.
+  useEffect(() => {
+    if (!joined) return;
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      const ac = ctx.current;
+      if (ac && ac.state !== 'running') void ac.resume().catch(() => {});
+      for (const p of peers.current.values()) if (p.audio.srcObject && p.audio.paused) void p.audio.play().catch(() => {});
+      void recoverMic();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('pageshow', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, [joined, recoverMic]);
+
   const join = useCallback(async () => {
     if (!supported || local.current) return;
     setJoining(true);
     setProblem(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      });
+      const stream = await navigator.mediaDevices.getUserMedia(MIC);
       local.current = stream;
+      watchMic(stream);
       // Started from the tap, so phones let it play sound.
       const ac = ctx.current ?? new AudioContext();
       ctx.current = ac;
@@ -340,7 +403,10 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const leave = useCallback(() => {
     for (const p of [...peers.current.values()]) closePeer(p);
     failures.current.clear();
-    for (const t of local.current?.getTracks() ?? []) t.stop();
+    for (const t of local.current?.getTracks() ?? []) {
+      t.onended = null;
+      t.stop();
+    }
     local.current = null;
     localMeter.current?.source.disconnect();
     localMeter.current = null;

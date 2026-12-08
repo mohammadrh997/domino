@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { REMOVED_ERROR, type Ack, type Action, type BotLevel, type ClientToServer, type Mode, type Reaction, type RoomView, type ServerToClient } from '@domino/engine';
+import { REMOVED_ERROR, type Ack, type Action, type BotLevel, type ClientToServer, type Mode, type Reaction, type RoomSummary, type RoomView, type ServerToClient } from '@domino/engine';
 
 type Client = Socket<ServerToClient, ClientToServer>;
 
@@ -96,7 +96,8 @@ export function useRoom() {
     status,
     notice,
     clearNotice: () => setNotice(null),
-    create: (name: string, mode: Mode, timer: number) => call((s) => s.emitWithAck('room:create', { name, mode, timer })),
+    create: (name: string, mode: Mode, timer: number, isPublic: boolean) =>
+      call((s) => s.emitWithAck('room:create', { name, mode, timer, public: isPublic })),
     join: (code: string, name: string) => call((s) => s.emitWithAck('room:join', { code, name })),
     leave: () => {
       getSocket().emit('room:leave');
@@ -107,6 +108,7 @@ export function useRoom() {
     kick: (slot: number) => call((s) => s.emitWithAck('room:kick', { slot })),
     mute: (slot: number, muted: boolean) => call((s) => s.emitWithAck('room:mute', { slot, muted })),
     replay: (step: number | null) => call((s) => s.emitWithAck('room:replay', { step })),
+    visibility: (isPublic: boolean) => call((s) => s.emitWithAck('room:visibility', { public: isPublic })),
     settings: (mode: Mode, timer: number, bots: BotLevel) => call((s) => s.emitWithAck('room:settings', { mode, timer, bots })),
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),
@@ -119,3 +121,21 @@ export function useRoom() {
 }
 
 export type RoomApi = ReturnType<typeof useRoom>;
+
+/** The rooms people are in right now, kept up to date while the home page is showing. Null until it arrives. */
+export function useRoomList(): RoomSummary[] | null {
+  const [list, setList] = useState<RoomSummary[] | null>(null);
+  useEffect(() => {
+    const s = getSocket();
+    const ask = () => s.emit('rooms:watch', true);
+    s.on('rooms:list', setList);
+    s.on('connect', ask); // a new connection starts with no list subscription
+    if (s.connected) ask();
+    return () => {
+      s.off('rooms:list', setList);
+      s.off('connect', ask);
+      s.emit('rooms:watch', false);
+    };
+  }, []);
+  return list;
+}

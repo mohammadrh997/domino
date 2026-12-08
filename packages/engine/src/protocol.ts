@@ -94,6 +94,8 @@ export interface RoomView {
   timer: number;
   /** How well the bots filling empty seats play. */
   bots: BotLevel;
+  /** Shown on the home page with its code (public), or with a lock and no code (private). */
+  public: boolean;
   phase: 'lobby' | 'game';
   /** Your seat, or null if you're not seated. */
   you: number | null;
@@ -115,13 +117,33 @@ export interface RoomView {
   log: LogLine[];
 }
 
+/** A room as the home page lists it. A private room's code is left out: you need it from a friend. */
+export interface RoomSummary {
+  /** Tells the rooms in the list apart (not the code). */
+  id: number;
+  /** Null for a private room. */
+  code: string | null;
+  public: boolean;
+  host: string;
+  mode: Mode;
+  /** Seconds per turn, 0 = off. */
+  timer: number;
+  /** People sitting at the table. */
+  players: number;
+  /** Each seat in order: who's in it (a bot mid-game), or null if it's open. */
+  table: ({ name: string; bot: boolean } | null)[];
+  seats: number;
+  watchers: number;
+  phase: 'lobby' | 'game';
+}
+
 /** The error a removed player's page gets when it tries to come back in by itself. */
 export const REMOVED_ERROR = 'The host removed you from this room';
 
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface ClientToServer {
-  'room:create': (p: { name: string; mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack<{ code: string }>) => void) => void;
+  'room:create': (p: { name: string; mode: Mode; timer: number; bots?: BotLevel; public?: boolean }, ack: (r: Ack<{ code: string }>) => void) => void;
   /** Join a room: an open seat if there is one, otherwise you watch. `seat` is null when watching. */
   /** `rejoin`: the page coming back by itself after a dropped connection, not the player typing the code. */
   'room:join': (p: { code: string; name: string; rejoin?: boolean }, ack: (r: Ack<{ seat: number | null }>) => void) => void;
@@ -131,6 +153,10 @@ export interface ClientToServer {
   /** Leave your seat and watch instead. */
   'room:watch': (ack: (r: Ack) => void) => void;
   'room:settings': (p: { mode: Mode; timer: number; bots?: BotLevel }, ack: (r: Ack) => void) => void;
+  /** Host: show the room on the home page (public) or keep it to people with the code (private). Any time. */
+  'room:visibility': (p: { public: boolean }, ack: (r: Ack) => void) => void;
+  /** On the home page: send me the list of rooms, and keep it up to date (false: stop). */
+  'rooms:watch': (on: boolean) => void;
   /** Host: take someone (seat or watcher slot) out of the room. They can come back with the code. */
   'room:kick': (p: { slot: number }, ack: (r: Ack) => void) => void;
   /** Host: mute someone's voice (or let them talk again). */
@@ -153,6 +179,8 @@ export interface ServerToClient {
   'room:state': (view: RoomView) => void;
   /** You are no longer in the room (you left, the host removed you, or the room closed). */
   'room:gone': (p: { reason: string }) => void;
+  /** The rooms for the home page, sent after 'rooms:watch' and whenever they change. */
+  'rooms:list': (rooms: RoomSummary[]) => void;
   /** Someone in the room sent a quick reaction. */
   'room:reaction': (r: Reaction) => void;
   /** From the player in seat `from`, in their voice session `session`. */

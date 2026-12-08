@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { playerView, type Reaction } from '@domino/engine';
+import { BotBanter, canPass, playerView, slowAfterMs, type GameState, type Reaction } from '@domino/engine';
 import type { GameController } from './controller';
 import { Game } from './Game';
 import { HUMAN, useLocalGame, type Settings } from './useLocalGame';
@@ -16,6 +16,33 @@ export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: ()
   const [reaction, setReaction] = useState<Reaction | null>(null);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(replyTimer.current), []);
+
+  // Now and then a bot says something about a move, or hurries you along.
+  const banter = useRef(new BotBanter());
+  const bots = g.names.map((_, i) => i !== HUMAN);
+  const say = (line: { seat: number; text: string } | null) => {
+    if (!line) return;
+    clearTimeout(replyTimer.current);
+    replyTimer.current = setTimeout(() => setReaction({ seat: line.seat, text: line.text, id: Date.now() }), 700);
+  };
+  const before = useRef<GameState>(g.state);
+  useEffect(() => {
+    const was = before.current;
+    const now = g.state;
+    before.current = now;
+    // Exactly one move since last time, in the same round: that move is what a bot might talk about.
+    if (now.round !== was.round || now.actions.length !== was.actions.length + 1) return;
+    say(banter.current.afterAction(was, now, now.actions[now.actions.length - 1]!, bots));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g.state]);
+  const turnKey = `${g.state.round}:${g.state.actions.length}`;
+  useEffect(() => {
+    const s = g.state;
+    if (s.phase !== 'playing' || s.current !== HUMAN || canPass(s, HUMAN)) return;
+    const id = setTimeout(() => say(banter.current.slow(s, HUMAN, bots)), slowAfterMs(settings.timer));
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnKey, g.state.phase]);
 
   const react = (text: string) => {
     setReaction({ seat: HUMAN, text, id: Date.now() });

@@ -94,12 +94,13 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
     [ghosts, line, halfWidth],
   );
 
-  // Hold the table still. The view stays centred on the first tile (the line grows evenly from it:
-  // a row each way, then up on one side and down on the other) and only ever zooms out, once the
-  // line or a spot you can play on would leave it. The furthest reach so far this round:
+  // Hold the table still. The zoom is set by how far the line (and the spots you can play on) has
+  // reached from the first tile, and only ever zooms out. The view is centred on what's on the
+  // table, so a line that grew more one way than the other doesn't leave the other side empty;
+  // it slides over when the line grows. The furthest reach so far this round:
   const opener = line.find((t) => t.order === 0);
   const round = opener ? `${opener.tile[0]}|${opener.tile[1]}` : '';
-  const reach = useRef({ x: 0, y: 0, round, halfWidth });
+  const reach = useRef({ x: 0, y: 0, round, halfWidth, box: { x0: 0, y0: 0, x1: 0, y1: 0 } });
   const b = boundsOf([...positions, ...ghostPositions.map((g) => g.pos)]);
   const prev = reach.current;
   // A new round (another first tile, or none yet) or a new screen size starts over. Stepping back
@@ -110,8 +111,13 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
     y: Math.max(fresh ? 0 : prev.y, -b.y0, b.y1),
     round,
     halfWidth,
+    // Everything that's been on the table this round: the view is centred on it. Only grows, so
+    // spots coming and going between turns don't shift the view.
+    box: fresh
+      ? b
+      : { x0: Math.min(prev.box.x0, b.x0), y0: Math.min(prev.box.y0, b.y0), x1: Math.max(prev.box.x1, b.x1), y1: Math.max(prev.box.y1, b.y1) },
   };
-  const { x: reachX, y: reachY } = reach.current;
+  const { x: reachX, y: reachY, box } = reach.current;
   const target = useMemo(() => {
     const pad = 1;
     let w = Math.max(2 * halfWidth + 4, 2 * (reachX + pad));
@@ -120,37 +126,59 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
     return w;
   }, [halfWidth, aspect, reachX, reachY]);
 
+  // Where the view is centred. It stays put while the tiles are roughly in the middle, and only
+  // slides over (to the middle of what's on the table) once they're off by more than 8% of the
+  // board (2 or 3 times a round, instead of after nearly every tile), would
+  // come too close to the edge, or the view zooms out anyway. The zoom always covers the reach
+  // either way from the first tile, so the tiles always fit around their own middle.
+  const middle = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+  const placed = useRef({ ...middle, w: target });
+  {
+    const was = placed.current;
+    const vw = target;
+    const vh = target / aspect;
+    const edge = 0.5; // keep this much felt between the tiles and the rim
+    const offCentre = Math.abs(middle.x - was.x) > vw * 0.08 || Math.abs(middle.y - was.y) > vh * 0.08;
+    const tooClose =
+      box.x0 < was.x - vw / 2 + edge || box.x1 > was.x + vw / 2 - edge || box.y0 < was.y - vh / 2 + edge || box.y1 > was.y + vh / 2 - edge;
+    if (fresh || was.w !== target || offCentre || tooClose) placed.current = { ...middle, w: target };
+  }
+  const centre = placed.current;
+
   // Zooming out glides instead of jumping. A new screen size or a new round just snaps.
-  const [width, setWidth] = useState(target);
-  const shown = useRef(target);
-  shown.current = width;
+  // Zooming out and sliding over glide instead of jumping. A new screen size or a new round just snaps.
+  const aim = useMemo(() => ({ w: target, x: centre.x, y: centre.y }), [target, centre.x, centre.y]);
+  const [shownView, setShownView] = useState(aim);
+  const shown = useRef(aim);
+  shown.current = shownView;
   const shape = `${halfWidth}:${aspect}:${line.length === 0}`;
   const lastShape = useRef(shape);
   useEffect(() => {
     const from = shown.current;
     const snap = lastShape.current !== shape || matchMedia('(prefers-reduced-motion: reduce)').matches;
     lastShape.current = shape;
-    if (from === target) return;
+    if (from.w === aim.w && from.x === aim.x && from.y === aim.y) return;
     if (snap) {
-      setWidth(target);
+      setShownView(aim);
       return;
     }
     let frame = 0;
     const begin = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - begin) / 450);
-      setWidth(from + (target - from) * (1 - (1 - t) ** 3));
+      const k = 1 - (1 - t) ** 3;
+      setShownView({ w: from.w + (aim.w - from.w) * k, x: from.x + (aim.x - from.x) * k, y: from.y + (aim.y - from.y) * k });
       if (t < 1) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [target, shape]);
+  }, [aim, shape]);
 
-  // On the render where the shape changes, use the new size straight away (no frame of the old one).
-  const w = lastShape.current !== shape ? target : width;
+  // On the render where the shape changes, use the new view straight away (no frame of the old one).
+  const { w, x: cx, y: cy } = lastShape.current !== shape ? aim : shownView;
   const h = w / aspect;
   // Turned a quarter (rotate(90) takes (x, y) to (-y, x)), the box turns with it.
-  const viewBox = portrait ? `${-h / 2} ${-w / 2} ${h} ${w}` : `${-w / 2} ${-h / 2} ${w} ${h}`;
+  const viewBox = portrait ? `${-cy - h / 2} ${cx - w / 2} ${h} ${w}` : `${cx - w / 2} ${cy - h / 2} ${w} ${h}`;
   const turn = portrait ? 'rotate(90)' : undefined;
 
   // What changed since the last line: one tile gone (and nothing else) means a step back.

@@ -684,3 +684,42 @@ describe('stepping back through a finished round', () => {
     }
   });
 });
+
+describe('bots talking', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('a bot hurries a person who takes most of their turn, once a turn', () => {
+    for (let tries = 0; tries < 50; tries++) {
+      const room = new Room('ABCD', { playerId: 'host-id-1', name: 'Host' }, { mode: 'block4', timer: 30 }, () => {}, {
+        ...timing,
+        banterGapMs: 0,
+        banterDelayMs: 10,
+      });
+      room.start('host-id-1');
+      // Let the bots play up to the host's turn.
+      for (let i = 0; i < 20 && room.game!.current !== 0; i++) vi.advanceTimersByTime(timing.botPlayMs);
+      const g = room.game!;
+      if (g.current !== 0 || legalMoves(g, 0).length === 0) {
+        room.dispose();
+        continue;
+      }
+      const said: [number, string][] = [];
+      room.onBotSay = (seat, text) => said.push([seat, text]);
+      vi.advanceTimersByTime(17_000);
+      expect(said).toEqual([]); // not yet: 60% of 30 seconds is 18
+      vi.advanceTimersByTime(1_100);
+      expect(said).toHaveLength(1);
+      expect(room.seats[said[0]![0]]!.kind).toBe('bot');
+      expect(['ننام ؟', 'فضها عاد']).toContain(said[0]![1]);
+      // Still the same turn: no second nudge, even if the turn's timers are set up again.
+      room.setConnected('host-id-1', false);
+      room.setConnected('host-id-1', true);
+      vi.advanceTimersByTime(5_000);
+      expect(said).toHaveLength(1);
+      room.dispose();
+      return;
+    }
+    throw new Error('never got a turn with a move to make');
+  });
+});

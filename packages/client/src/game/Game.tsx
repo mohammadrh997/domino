@@ -523,9 +523,16 @@ export function Game({ c }: { c: GameController }) {
   return (
     <div className={`game game-${players}p ${roundOver ? 'game-round-over' : ''} ${dealing ? 'dealing' : ''}`}>
       <header className="topbar">
-        <button className="link-btn" onClick={c.onQuit} aria-label="Leave the game">
-          ← <span className="wide-only">{c.roomCode ? 'Leave' : 'Menu'}</span>
-        </button>
+        <div className="topbar-left">
+          <button className="link-btn" onClick={c.onQuit} aria-label="Leave the game">
+            ← <span className="wide-only">{c.roomCode ? 'Leave' : 'Menu'}</span>
+          </button>
+          {c.onWatch && !watching && (
+            <button className="link-btn topbar-watch" onClick={c.onWatch} aria-label="Watch instead of playing" title="Watch instead">
+              <EyeIcon /> <span className="wide-only">Watch</span>
+            </button>
+          )}
+        </div>
         <div
           className="scores"
           onClick={() => setSheetOpen((o) => !o)}

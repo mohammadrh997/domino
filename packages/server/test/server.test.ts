@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
-import type { ClientToServer, RoomView, ServerToClient } from '@domino/engine';
+import type { ClientToServer, RoomSummary, RoomView, ServerToClient } from '@domino/engine';
 import { startServer } from '../src/server';
 
 type Client = Socket<ServerToClient, ClientToServer>;
@@ -245,5 +245,74 @@ describe('server over sockets', () => {
     const c = client('proto-mode-player');
     const r = await c.emitWithAck('room:create', { name: 'P', mode: 'toString' as never, timer: 0 });
     expect(r).toEqual({ ok: false, error: 'Unknown game' });
+  });
+
+  it('the home page lists rooms: public ones with their code, private ones without, and keeps it up to date', async () => {
+    const looker = client('list-looker');
+    const nextList = (pred: (l: RoomSummary[]) => boolean) =>
+      new Promise<RoomSummary[]>((res) => {
+        const on = (l: RoomSummary[]) => {
+          if (pred(l)) {
+            looker.off('rooms:list', on);
+            res(l);
+          }
+        };
+        looker.on('rooms:list', on);
+      });
+    const first = nextList(() => true);
+    looker.emit('rooms:watch', true);
+    await first;
+
+    const pub = client('list-public-host');
+    const a = await pub.emitWithAck('room:create', { name: 'Pia', mode: 'draw2', timer: 30 });
+    const pubCode = a.ok ? a.code : '';
+    const priv = client('list-private-host');
+    const b = await priv.emitWithAck('room:create', { name: 'Kai', mode: 'block4', timer: 0, public: false });
+    const privCode = b.ok ? b.code : '';
+
+    const list = await nextList((l) => l.some((r) => r.host === 'Pia') && l.some((r) => r.host === 'Kai'));
+    const p = list.find((r) => r.host === 'Pia')!;
+    const k = list.find((r) => r.host === 'Kai')!;
+    expect(p).toMatchObject({ code: pubCode, public: true, mode: 'draw2', timer: 30, players: 1, seats: 2, phase: 'lobby' });
+    expect(k).toMatchObject({ code: null, public: false, players: 1, seats: 4 });
+    expect(k.table).toEqual([{ name: 'Kai', bot: false }, null, null, null]);
+    expect(JSON.stringify(list)).not.toContain(privCode);
+
+    // Only the host can change it; when they do, the list follows.
+    const guest = client('list-guest');
+    await guest.emitWithAck('room:join', { code: pubCode, name: 'G' });
+    expect(await guest.emitWithAck('room:visibility', { public: false })).toEqual({ ok: false, error: expect.any(String) });
+    const hidden = nextList((l) => l.find((r) => r.host === 'Pia')?.code === null);
+    expect((await pub.emitWithAck('room:visibility', { public: false })).ok).toBe(true);
+    expect((await hidden).find((r) => r.host === 'Pia')!.players).toBe(2);
+
+    // Gone from the list once everyone leaves.
+    const gone = nextList((l) => !l.some((r) => r.host === 'Kai'));
+    priv.emit('room:leave');
+    await gone;
+
+    // Stop watching: no more lists.
+    looker.emit('rooms:watch', false);
+    let more = 0;
+    looker.on('rooms:list', () => more++);
+    await new Promise((r) => setTimeout(r, 50));
+    await pub.emitWithAck('room:visibility', { public: true });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(more).toBe(0);
+  });
+
+  it('a seated player can get up and watch mid-game; a bot plays their tiles and a watcher can take over', async () => {
+    const host = client('watch-mid-host');
+    const created = await host.emitWithAck('room:create', { name: 'H', mode: 'draw2', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const friend = client('watch-mid-friend');
+    await friend.emitWithAck('room:join', { code, name: 'F' });
+    await host.emitWithAck('room:start');
+    expect((await friend.emitWithAck('room:watch')).ok).toBe(true);
+    const r = server.rooms.get(code)!;
+    expect(r.seats[1]!.kind).toBe('bot');
+    expect(r.watchers.map((w) => w.name)).toEqual(['F']);
+    expect((await friend.emitWithAck('room:seat', { seat: 1 })).ok).toBe(true);
+    expect(r.seats[1]).toMatchObject({ kind: 'human', name: 'F' });
   });
 });

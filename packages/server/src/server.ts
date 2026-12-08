@@ -18,6 +18,12 @@ type ClientSocket = Socket<ClientToServer, ServerToClient>;
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
 const ROOM_IDLE_MS = 30 * 60_000;
+/** Socket.IO room of the home pages that want the room list. */
+const LIST_WATCHERS = 'room-list';
+/** Changes in this window go out to the home pages as one list. */
+const LIST_EVERY_MS = 400;
+/** The longest list a home page gets. */
+const LIST_MAX = 60;
 /** Shortest gap between two reactions from one player. */
 const REACT_GAP_MS = 800;
 
@@ -59,6 +65,40 @@ export function startServer(opts: ServerOptions = {}) {
 
   function broadcast(room: Room) {
     for (const m of room.members()) socketOfPlayer.get(m.playerId)?.emit('room:state', room.viewFor(m.playerId));
+    listChanged();
+  }
+
+  /** A quick reaction (or a bot's line) to everyone in the room. */
+  function sendReaction(room: Room, seat: number, text: string) {
+    const msg = { seat, text, id: Date.now() * 10 + seat };
+    for (const m of room.members()) socketOfPlayer.get(m.playerId)?.emit('room:reaction', msg);
+  }
+
+  /**
+   * The rooms for the home page: ones somebody is in right now. Rooms you can still sit down in
+   * come first, then the busiest.
+   */
+  function roomList() {
+    return [...rooms.values()]
+      .filter((r) => r.members().some((m) => m.connected))
+      .map((r) => r.summary())
+      .sort(
+        (a, b) =>
+          Number(a.phase === 'game') - Number(b.phase === 'game') ||
+          Number(b.players < b.seats) - Number(a.players < a.seats) ||
+          b.players - a.players ||
+          b.id - a.id,
+      )
+      .slice(0, LIST_MAX);
+  }
+
+  let listTimer: ReturnType<typeof setTimeout> | null = null;
+  function listChanged() {
+    if (listTimer) return;
+    listTimer = setTimeout(() => {
+      listTimer = null;
+      io.to(LIST_WATCHERS).emit('rooms:list', roomList());
+    }, LIST_EVERY_MS);
   }
 
   function newCode(): string {
@@ -83,6 +123,7 @@ export function startServer(opts: ServerOptions = {}) {
     room.dispose();
     rooms.delete(room.code);
     for (const [pid, code] of roomOfPlayer) if (code === room.code) roomOfPlayer.delete(pid);
+    listChanged();
   }
 
   /** Run a handler and answer with ok/error. */
@@ -123,7 +164,8 @@ export function startServer(opts: ServerOptions = {}) {
       handle(ack, () => {
         const code = newCode();
         // Made first: if the settings are refused, you stay in the room you're in.
-        const r = new Room(code, { playerId, name: String(p?.name ?? '') }, { mode: p?.mode, timer: p?.timer, bots: p?.bots }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        const r = new Room(code, { playerId, name: String(p?.name ?? '') }, { mode: p?.mode, timer: p?.timer, bots: p?.bots, public: p?.public !== false }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        r.onBotSay = (seat, text) => sendReaction(r, seat, text);
         leaveCurrentRoom(playerId);
         rooms.set(code, r);
         roomOfPlayer.set(playerId, code);
@@ -150,6 +192,15 @@ export function startServer(opts: ServerOptions = {}) {
       socket.emit('room:gone', { reason: 'left' });
     });
 
+    socket.on('rooms:watch', (on) => {
+      if (on === true) {
+        void socket.join(LIST_WATCHERS);
+        socket.emit('rooms:list', roomList());
+      } else {
+        void socket.leave(LIST_WATCHERS);
+      }
+    });
+    socket.on('room:visibility', (p, ack) => handle(ack, () => (room().setPublic(playerId, p?.public === true), {})));
     socket.on('room:seat', (p, ack) => handle(ack, () => (room().moveSeat(playerId, Number(p.seat)), {})));
     socket.on('room:watch', (ack) => handle(ack, () => (room().watch(playerId), {})));
     socket.on('room:kick', (p, ack) =>
@@ -182,8 +233,7 @@ export function startServer(opts: ServerOptions = {}) {
         const r = room();
         const slot = r.slotOf(playerId);
         if (slot === null) throw new RoomError('You are not in this room');
-        const msg = { seat: slot, text, id: now * 10 + slot };
-        for (const m of r.members()) socketOfPlayer.get(m.playerId)?.emit('room:reaction', msg);
+        sendReaction(r, slot, text);
         return {};
       }),
     );
@@ -233,6 +283,7 @@ export function startServer(opts: ServerOptions = {}) {
 
   async function close() {
     clearInterval(sweeper);
+    if (listTimer) clearTimeout(listTimer);
     for (const r of rooms.values()) r.dispose();
     await new Promise<void>((res) => io.close(() => res()));
   }

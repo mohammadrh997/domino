@@ -2,6 +2,8 @@ import {
   applyAction,
   BOT_LEVELS,
   botAction,
+  BotBanter,
+  slowAfterMs,
   canPass,
   cleanName,
   MAX_WATCHERS,
@@ -21,6 +23,7 @@ import {
   type GameState,
   type LogLine,
   type Mode,
+  type RoomSummary,
   type RoomView,
   type SeatVoice,
 } from '@domino/engine';
@@ -36,6 +39,10 @@ export interface RoomTiming {
   dealMs?: number;
   /** How long the host may be offline before someone who's here becomes host. */
   hostGraceMs?: number;
+  /** Shortest gap between two bot lines (see BotBanter). */
+  banterGapMs?: number;
+  /** A bot's line comes this long after the move it's about. */
+  banterDelayMs?: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
@@ -68,6 +75,7 @@ interface Watcher {
 
 /** Voice sessions are numbered across all rooms; only "is it the same one" matters. */
 let voiceSessions = 0;
+let listIds = 0;
 
 const EMPTY: Seat = { kind: 'empty', playerId: null, name: '', connected: false };
 
@@ -82,6 +90,9 @@ export class Room {
   timer: number;
   /** How well the bots play. Hard unless the host picks otherwise. */
   bots: BotLevel;
+  /** Listed on the home page with its code. Private rooms are listed with a lock, and no code. */
+  isPublic: boolean;
+  readonly listId = ++listIds;
   hostId: string;
   seats: Seat[];
   watchers: Watcher[] = [];
@@ -108,19 +119,30 @@ export class Room {
   private hostMuted = new Set<string>();
   /** Players the host removed: their page doesn't put them back in on its own. */
   private removed = new Set<string>();
+  /** What the bots say at this table, now and then. */
+  private banter: BotBanter;
+  private sayTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Hurries a slow player along, part way through their turn. */
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The turn (number of moves so far this round) a slow player was already hurried in. */
+  private hurried: number | null = null;
+  /** A bot says something to the table (the server passes it on like a reaction). */
+  onBotSay: (seat: number, text: string) => void = () => {};
   /** The turn the clock belongs to: when it began, and when its player dropped off (if they did). */
   private clock: { player: number; start: number; offlineSince: number | null } | null = null;
 
   constructor(
     readonly code: string,
     host: { playerId: string; name: string },
-    settings: { mode: Mode; timer: number; bots?: BotLevel },
+    settings: { mode: Mode; timer: number; bots?: BotLevel; public?: boolean },
     private readonly onChange: (room: Room) => void = () => {},
     private readonly timing: RoomTiming = DEFAULT_TIMING,
   ) {
+    this.banter = new BotBanter(timing.banterGapMs);
     this.mode = validMode(settings.mode);
     this.timer = validTimer(settings.timer);
     this.bots = validBots(settings.bots, 'hard');
+    this.isPublic = settings.public !== false;
     this.hostId = host.playerId;
     this.seats = Array.from({ length: MODES[this.mode].players }, () => ({ ...EMPTY }));
     this.seats[0] = { kind: 'human', playerId: host.playerId, name: cleanName(host.name), connected: true };
@@ -483,6 +505,14 @@ export class Room {
     this.changed();
   }
 
+  /** Host: list the room with its code, or keep it to people who have the code. Fine mid-game too. */
+  setPublic(playerId: string, on: boolean): void {
+    this.requireHost(playerId);
+    if (this.isPublic === on) return;
+    this.isPublic = on;
+    this.changed();
+  }
+
   // -------------------------------------------------------------------------
   // Game flow
   // -------------------------------------------------------------------------
@@ -578,8 +608,19 @@ export class Room {
     }
     this.game = after;
     this.describe(before, after, action.player, auto);
+    if (!auto) this.botComment(this.banter.afterAction(before, after, action, this.seats.map((s) => s.kind === 'bot')));
     this.schedule(true);
     this.changed();
+  }
+
+  /** A bot's line, a moment after what it's about. */
+  private botComment(line: { seat: number; text: string } | null): void {
+    if (!line) return;
+    if (this.sayTimer) clearTimeout(this.sayTimer);
+    this.sayTimer = setTimeout(() => {
+      this.sayTimer = null;
+      if (!this.disposed && this.seats[line.seat]?.kind === 'bot') this.onBotSay(line.seat, line.text);
+    }, this.timing.banterDelayMs ?? 700);
   }
 
   private describe(before: GameState, after: GameState, player: number, auto: boolean): void {
@@ -652,6 +693,22 @@ export class Room {
 
     // A human's turn: the turn clock from the start of the turn, or (if they've dropped) a grace
     // period from when they dropped, whichever ends first. Ran out of time twice in a row: half of it.
+    // Still thinking well into the turn: a bot hurries them along (once a turn, and only if they're here).
+    const turn = g.actions.length;
+    if (seat.connected && this.hurried !== turn) {
+      const player = g.current;
+      this.slowTimer = setTimeout(
+        () =>
+          this.safely(() => {
+            const g2 = this.game;
+            if (!g2 || g2.phase !== 'playing' || g2.current !== player || g2.actions.length !== turn) return;
+            this.hurried = turn;
+            this.botComment(this.banter.slow(g2, player, this.seats.map((s) => s.kind === 'bot')));
+          }),
+        Math.max(0, clock.start + slowAfterMs(this.timer) - now),
+      );
+    }
+
     const factor = (this.strikes.get(g.current) ?? 0) >= 2 ? 0.5 : 1;
     const limits: { start: number; ms: number }[] = [];
     if (this.timer > 0) limits.push({ start: clock.start, ms: Math.round(this.timer * 1000 * factor) });
@@ -691,19 +748,38 @@ export class Room {
   private clearTimers(): void {
     if (this.turnTimer) clearTimeout(this.turnTimer);
     if (this.botTimer) clearTimeout(this.botTimer);
-    this.turnTimer = this.botTimer = null;
+    if (this.slowTimer) clearTimeout(this.slowTimer);
+    this.turnTimer = this.botTimer = this.slowTimer = null;
   }
 
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
     if (this.hostTimer) clearTimeout(this.hostTimer);
-    this.hostTimer = null;
+    if (this.sayTimer) clearTimeout(this.sayTimer);
+    this.hostTimer = this.sayTimer = null;
   }
 
   // -------------------------------------------------------------------------
   // What each player sees
   // -------------------------------------------------------------------------
+
+  /** The room as the home page lists it. */
+  summary(): RoomSummary {
+    return {
+      id: this.listId,
+      code: this.isPublic ? this.code : null,
+      public: this.isPublic,
+      host: this.nameOf(this.hostId),
+      mode: this.mode,
+      timer: this.timer,
+      players: this.humans().length,
+      table: this.seats.map((s) => (s.kind === 'empty' ? null : { name: s.name, bot: s.kind === 'bot' })),
+      seats: this.seats.length,
+      watchers: this.watchers.length,
+      phase: this.game ? 'game' : 'lobby',
+    };
+  }
 
   viewFor(playerId: string): RoomView {
     const you = this.seatOf(playerId);
@@ -714,6 +790,7 @@ export class Room {
       mode: this.mode,
       timer: this.timer,
       bots: this.bots,
+      public: this.isPublic,
       phase: g ? 'game' : 'lobby',
       you,
       watching,

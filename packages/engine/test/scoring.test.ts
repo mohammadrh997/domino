@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, playerView, resolveTimeout, mulberry32, legalMoves, canPass, IllegalActionError, type Action } from '../src';
+import { applyAction, playerView, resolveTimeout, startNextRound, mulberry32, legalMoves, canPass, IllegalActionError, type Action } from '../src';
 import { setup } from './helpers';
 
 describe('going out (domino)', () => {
@@ -82,6 +82,23 @@ describe('blocked game', () => {
     const n = applyAction(s, { type: 'play', player: 0, tile: [4, 5], end: 'right' });
     expect(n.roundResult).toMatchObject({ winner: null, winningTeam: null, points: 0, nextStarter: 0, blocker: 0 });
     expect(n.scores).toEqual([40, 30]);
+  });
+
+  it('tie between opponents, the other side blocked: nobody scores, and the blocker (not me) starts next', () => {
+    // Me (0) 4, my partner (2) 6, the opponent who blocks (1) ends on 4, the other opponent (3) 10.
+    const s = setup({
+      mode: 'block4',
+      hands: [[[2, 2]], [[5, 3], [0, 4]], [[6, 0]], [[6, 4]]],
+      line: [[5, 1], [1, 5]],
+      current: 1,
+      scores: [40, 30],
+    });
+    const n = applyAction(s, { type: 'play', player: 1, tile: [5, 3], end: 'right' });
+    expect(n.roundResult).toMatchObject({ reason: 'blocked', winner: null, points: 0, pips: [4, 4, 6, 10], blocker: 1, nextStarter: 1 });
+    expect(n.scores).toEqual([40, 30]);
+    const next = startNextRound(n, mulberry32(3));
+    expect(next.current).toBe(1);
+    expect(next.mustOpenWith).toBeNull();
   });
 
   it('partners tie for lowest: the blocker wins and starts', () => {

@@ -133,6 +133,21 @@ export function RoomLobby({
         </div>
         <p className="hint">Friends open the link, or type the code on the home screen.</p>
 
+        {view.isHost ? (
+          <div className="segmented segmented-small visibility" role="group" aria-label="Who can join">
+            <button className={view.public ? 'on' : ''} aria-pressed={view.public} onClick={() => run(room.visibility(true))}>
+              Public
+            </button>
+            <button className={!view.public ? 'on' : ''} aria-pressed={!view.public} onClick={() => run(room.visibility(false))}>
+              Private
+            </button>
+          </div>
+        ) : (
+          <p className="hint visibility-note">
+            {view.public ? 'Public room' : 'Private room'}
+          </p>
+        )}
+
         <div className={`mini-table mini-table-${n}p`}>
           <div className="mini-felt">
             <strong>{MODE_INFO[view.mode].title}</strong>

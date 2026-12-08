@@ -104,6 +104,13 @@ export function OnlineGame({
           }
         : undefined,
     },
+    onWatch: view.watching
+      ? undefined
+      : async () => {
+          if (!confirm('Watch instead? A bot will play your tiles, and anyone watching can take your seat.')) return;
+          const r = await room.watch();
+          if (!r.ok) onError(r.error);
+        },
     onTakeSeat: view.watching
       ? async (seat: number) => {
           const r = await room.seat(seat);

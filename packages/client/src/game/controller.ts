@@ -77,6 +77,8 @@ export interface GameController {
   watchers?: { slot: number; name: string; isYou: boolean }[];
   /** You're watching: take over the bot in `seat`. */
   onTakeSeat?: (seat: number) => void;
+  /** You're playing online: get up and watch; a bot plays your tiles (and anyone watching can take over). */
+  onWatch?: () => void;
   /** You're the host of an online room: mute or remove people. */
   host?: HostControls;
   /**
