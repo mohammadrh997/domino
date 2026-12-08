@@ -1,3 +1,4 @@
+import { BOT_PHRASES } from './banter';
 import type { BotLevel } from './bot';
 import type { Action, Mode } from './types';
 import type { PlayerView } from './view';
@@ -18,11 +19,10 @@ export const REACTIONS = [
   'Good game',
   'Hurry up 😅',
   'Oops!',
-  'انت زمال ؟',
   'الله بالخير',
-  'لك عااااش',
-  'لاعب جيس حب',
-] as const;
+  // The bots' lines, so people can say them too.
+  ...BOT_PHRASES,
+];
 
 export interface Reaction {
   /** Seat, or a watcher's slot. */

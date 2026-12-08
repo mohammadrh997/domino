@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { legalMoves, canDraw } from '@domino/engine';
+import { legalMoves, canDraw, BOT_LINES } from '@domino/engine';
 import { Room, type RoomTiming } from '../src/room';
 
 const timing: RoomTiming = { botPlayMs: 100, botDrawMs: 50, disconnectGraceMs: 5_000, autoPassMs: 300 };
@@ -711,7 +711,7 @@ describe('bots talking', () => {
       vi.advanceTimersByTime(1_100);
       expect(said).toHaveLength(1);
       expect(room.seats[said[0]![0]]!.kind).toBe('bot');
-      expect(['ننام ؟', 'فضها عاد']).toContain(said[0]![1]);
+      expect(BOT_LINES.slow).toContain(said[0]![1]);
       // Still the same turn: no second nudge, even if the turn's timers are set up again.
       room.setConnected('host-id-1', false);
       room.setConnected('host-id-1', true);

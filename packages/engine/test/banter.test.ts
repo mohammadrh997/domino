@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, banterMoments, BotBanter, BOT_LINES, slowAfterMs, type Action } from '../src';
+import { applyAction, banterMoments, BotBanter, BOT_LINES, REACTIONS, slowAfterMs, type Action } from '../src';
 import { setup } from './helpers';
 
 describe('bot banter', () => {
@@ -45,6 +45,16 @@ describe('bot banter', () => {
     now = 20_000;
     expect(banter.slow(s, 1, bots)).toBeNull(); // bots aren't slow
     expect(banter.slow(s, 2, bots)?.seat).toBe(1);
+  });
+
+  it('does not say the same line twice in a row, and people can send every bot line', () => {
+    let now = 0;
+    const banter = new BotBanter(0, () => 0, () => (now += 1));
+    const s = setup({ mode: 'block4', hands: [[[6, 1]], [[5, 5]], [[6, 4]], [[3, 0]]], line: [[6, 6]] });
+    const bots = [false, true, false, true];
+    const said = [0, 1, 2, 3].map(() => banter.slow(s, 0, bots)?.text);
+    for (let i = 1; i < said.length; i++) expect(said[i]).not.toBe(said[i - 1]);
+    for (const text of Object.values(BOT_LINES).flat()) expect(REACTIONS).toContain(text);
   });
 
   it('hurries after most of the turn clock, or 15 seconds with no clock', () => {

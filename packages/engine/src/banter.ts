@@ -5,12 +5,15 @@ import type { Action, GameState } from './types';
 /** What the bots say, by moment. */
 export const BOT_LINES = {
   /** Someone is taking a long time over their turn. */
-  slow: ['ننام ؟', 'فضها عاد'],
+  slow: ['ننام ؟', 'فضها عاد', 'يلا عاد', 'ها وين صرت ؟'],
   /** Someone made a bad play, or got stuck. */
-  bad: ['لاعب جيس حب', 'لاعب مال لنكات'],
+  bad: ['لاعب جيس حب', 'لاعب مال لنكات', 'انت زمال ؟', 'شنو هاي ؟'],
   /** Someone made a good play: went out, or left the next player stuck. */
-  good: ['لك عااااش'],
+  good: ['لك عااااش', 'لك حلوة ضلعي', 'عاشت ايدك'],
 } as const;
+
+/** Every bot line once, in the order above: people can send them too, from the reactions menu. */
+export const BOT_PHRASES: readonly string[] = [...new Set(Object.values(BOT_LINES).flat())];
 
 export type BanterKind = keyof typeof BOT_LINES;
 
@@ -73,12 +76,17 @@ function speaker(state: GameState, bots: readonly boolean[], about: number, pref
 
 const pick = <T>(list: readonly T[], rng: Rng): T => list[Math.floor(rng() * list.length)]!;
 
+/** A line of this kind, but not the one said last time if there's another. */
+const fresh = (list: readonly string[], last: string | null, rng: Rng): string =>
+  pick(list.length > 1 ? list.filter((t) => t !== last) : list, rng);
+
 /**
  * Keeps one table's bot talk: at most one line every `gapMs`, more often about people than about
  * other bots. Online rooms and practice games each keep one.
  */
 export class BotBanter {
   private last = -Infinity;
+  private lastText: string | null = null;
 
   constructor(
     private readonly gapMs = BANTER_GAP_MS,
@@ -92,6 +100,7 @@ export class BotBanter {
 
   private said(line: BotLine): BotLine {
     this.last = this.now();
+    this.lastText = line.text;
     return line;
   }
 
@@ -105,7 +114,7 @@ export class BotBanter {
     if (this.rng() >= (bots[m.about] ? 0.3 : 0.75)) return null;
     const seat = speaker(after, bots, m.about, m.kind === 'bad', this.rng);
     if (seat === null) return null;
-    return this.said({ seat, text: pick(BOT_LINES[m.kind], this.rng) });
+    return this.said({ seat, text: fresh(BOT_LINES[m.kind], this.lastText, this.rng) });
   }
 
   /** A line hurrying `player` along, or null (no bot to say it, or too soon). */
@@ -113,6 +122,6 @@ export class BotBanter {
     if (!this.ready() || bots[player]) return null;
     const seat = speaker(state, bots, player, true, this.rng);
     if (seat === null) return null;
-    return this.said({ seat, text: pick(BOT_LINES.slow, this.rng) });
+    return this.said({ seat, text: fresh(BOT_LINES.slow, this.lastText, this.rng) });
   }
 }
