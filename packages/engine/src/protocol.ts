@@ -140,6 +140,13 @@ export interface RoomSummary {
 /** The error a removed player's page gets when it tries to come back in by itself. */
 export const REMOVED_ERROR = 'The host removed you from this room';
 
+/** A server the voice connections may use to find each other (STUN) or to pass the sound through (TURN). */
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface ClientToServer {
@@ -173,6 +180,8 @@ export interface ClientToServer {
   'voice:set': (p: { on: boolean; muted: boolean }) => void;
   /** For the player in seat (or watcher slot) `to`, in their voice session `session`. */
   'voice:signal': (p: { to: number; session: number; data: VoiceSignal }) => void;
+  /** The relay servers for voice, for phones that can't reach each other directly. Empty: no relay. */
+  'voice:relay': (ack: (r: Ack<{ iceServers: IceServer[] }>) => void) => void;
 }
 
 export interface ServerToClient {

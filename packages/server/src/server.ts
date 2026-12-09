@@ -11,6 +11,7 @@ import {
   type ServerToClient,
   type VoiceSignal,
 } from '@domino/engine';
+import { makeRelay, relayKeysFromEnv } from './relay';
 import { DEFAULT_TIMING, Room, RoomError, type RoomTiming } from './room';
 
 type IO = Server<ClientToServer, ServerToClient>;
@@ -33,6 +34,8 @@ export interface ServerOptions {
   staticDir?: string;
   timing?: RoomTiming;
   corsOrigin?: string | string[];
+  /** Voice relay logins. Default: Cloudflare, if its keys are set (see relay.ts). */
+  relay?: ReturnType<typeof makeRelay>;
 }
 
 /**
@@ -46,6 +49,7 @@ export function startServer(opts: ServerOptions = {}) {
   const roomOfPlayer = new Map<string, string>();
   /** The live socket for each player (the newest tab wins). */
   const socketOfPlayer = new Map<string, ClientSocket>();
+  const relay = opts.relay ?? makeRelay(relayKeysFromEnv());
 
   const http = createServer((req, res) => {
     // Nothing a web request sends may take the game server down.
@@ -239,6 +243,13 @@ export function startServer(opts: ServerOptions = {}) {
     );
 
     socket.on('voice:set', (p) => handle(undefined, () => (room().setVoice(playerId, !!p?.on, !!p?.muted), {})));
+
+    socket.on('voice:relay', (ack) => {
+      if (typeof ack !== 'function') return;
+      // Only for people in a room: the logins cost data, so strangers don't get them.
+      if (!roomOfPlayer.has(playerId)) return void ack({ ok: false, error: 'You are not in a room' });
+      void relay.servers().then((iceServers) => ack({ ok: true, iceServers }));
+    });
 
     // Setting up a voice connection: pass it to the one player it's for, stamped with who sent it.
     // Both sides must be in voice, so nobody can push a connection on someone who hasn't joined.

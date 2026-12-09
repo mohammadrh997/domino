@@ -12,7 +12,8 @@ export function voiceUi(api: VoiceApi, view: RoomView): VoiceUi {
       muted: m.voice.muted,
       speaking: api.speaking.has(m.slot),
       silenced: api.silenced.has(m.slot),
-      linked: api.linked.has(m.slot),
+      // Out of voice yourself, there's nothing to connect: don't show anyone as connecting.
+      linked: !api.joined || api.linked.has(m.slot),
     };
   }
   return {

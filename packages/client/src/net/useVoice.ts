@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RoomView, VoiceSignal } from '@domino/engine';
+import type { IceServer, RoomView, VoiceSignal } from '@domino/engine';
 import { getSocket, type RoomStatus } from './useRoom';
 
 /**
  * Voice chat for the room. Every player in voice connects straight to every other one
  * (at most three connections each); the game server only passes the setup messages along.
+ * When two phones can't reach each other (some mobile networks, strict Wi-Fi), the sound goes
+ * through a relay the server hands out, if it has one.
  */
 
-const ICE: RTCConfiguration = {
-  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
-};
+const STUN: IceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+/** A connection still not through after this long is stuck: start it over. */
+const CONNECT_TIMEOUT_MS = 20_000;
+/** Ask the server for fresh relay logins after this long (they last a day). */
+const RELAY_REFRESH_MS = 6 * 3600_000;
+
+/** The relay servers, from the game server. Fine without them: voice just can't get past strict networks. */
+async function fetchRelay(): Promise<IceServer[]> {
+  try {
+    const r = await getSocket().timeout(5000).emitWithAck('voice:relay');
+    return r.ok ? r.iceServers : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Loud enough to count as talking (RMS of the waveform, 0–1). */
 const SPEAK_LEVEL = 0.035;
@@ -39,6 +53,8 @@ interface Peer {
   /** Connection candidates that arrived before the other side's description. */
   pending: RTCIceCandidateInit[];
   meter: Meter | null;
+  /** Gives up on a connection that never gets through. */
+  stuck: ReturnType<typeof setTimeout> | null;
 }
 
 export interface VoiceApi {
@@ -118,6 +134,11 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const localMeter = useRef<Meter | null>(null);
   const peers = useRef(new Map<string, Peer>());
   const failures = useRef(new Map<string, number>());
+  const relay = useRef<{ servers: IceServer[]; at: number }>({ servers: [], at: -Infinity });
+  const loadRelay = useCallback(async () => {
+    const servers = await fetchRelay();
+    if (servers.length > 0 || relay.current.servers.length === 0) relay.current = { servers, at: Date.now() };
+  }, []);
   const mutedRef = useRef(false);
   const silencedRef = useRef<ReadonlySet<number>>(silenced);
   silencedRef.current = silenced;
@@ -152,6 +173,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const closePeer = useCallback(
     (p: Peer) => {
       peers.current.delete(p.key);
+      if (p.stuck) clearTimeout(p.stuck);
       p.pc.onicecandidate = p.pc.ontrack = p.pc.onconnectionstatechange = null;
       p.pc.close();
       p.audio.srcObject = null;
@@ -164,13 +186,26 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
   const openPeer = useCallback(
     (seat: number, session: number, mine: number): Peer => {
       const key = peerKey(seat, session, mine);
-      const pc = new RTCPeerConnection(ICE);
+      if (Date.now() - relay.current.at > RELAY_REFRESH_MS) void loadRelay(); // for the next one
+      const pc = new RTCPeerConnection({ iceServers: [...STUN, ...relay.current.servers] });
       const stream = local.current!;
       for (const t of stream.getTracks()) pc.addTrack(t, stream);
       const audio = new Audio();
       audio.autoplay = true;
       audio.muted = !heard(seat);
-      const peer: Peer = { key, seat, session, pc, audio, pending: [], meter: null };
+      const peer: Peer = { key, seat, session, pc, audio, pending: [], meter: null, stuck: null };
+
+      // Start over, after a pause that grows with each failure so a pair that can't connect doesn't spin.
+      const fail = () => {
+        const n = (failures.current.get(key) ?? 0) + 1;
+        failures.current.set(key, n);
+        closePeer(peer);
+        void loadRelay(); // fresh relay logins for the next try
+        setTimeout(() => setRetry((r) => r + 1), Math.min(30_000, 1000 * 2 ** (n - 1)));
+      };
+      peer.stuck = setTimeout(() => {
+        if (peers.current.get(key) === peer && pc.connectionState !== 'connected') fail();
+      }, CONNECT_TIMEOUT_MS);
 
       pc.onicecandidate = (e) => {
         if (!e.candidate) return;
@@ -190,22 +225,19 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
         const state = pc.connectionState;
         if (state === 'connected') {
           failures.current.delete(key);
+          if (peer.stuck) clearTimeout(peer.stuck);
+          peer.stuck = null;
           setLink(seat, true);
         } else if (state === 'disconnected') {
           setLink(seat, false); // often comes back by itself
         } else if (state === 'failed') {
-          // Start over after a pause that grows with each failure (a pair that can't connect
-          // without a relay shouldn't spin).
-          const n = (failures.current.get(key) ?? 0) + 1;
-          failures.current.set(key, n);
-          closePeer(peer);
-          setTimeout(() => setRetry((r) => r + 1), Math.min(30_000, 1000 * 2 ** (n - 1)));
+          fail();
         }
       };
       peers.current.set(key, peer);
       return peer;
     },
-    [closePeer, setLink],
+    [closePeer, setLink, loadRelay],
   );
 
   const flush = async (p: Peer) => {
@@ -378,7 +410,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     setJoining(true);
     setProblem(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(MIC);
+      const [stream] = await Promise.all([navigator.mediaDevices.getUserMedia(MIC), loadRelay()]);
       local.current = stream;
       watchMic(stream);
       // Started from the tap, so phones let it play sound.
@@ -398,7 +430,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     } finally {
       setJoining(false);
     }
-  }, [supported]);
+  }, [supported, loadRelay]);
 
   const leave = useCallback(() => {
     for (const p of [...peers.current.values()]) closePeer(p);
