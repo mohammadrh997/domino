@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IceServer, RoomView, VoiceSignal } from '@domino/engine';
+import { setKeepAwake } from '../sound';
 import { getSocket, type RoomStatus } from './useRoom';
 
 /**
@@ -30,6 +31,8 @@ const SPEAK_LEVEL = 0.035;
 /** Keep the "talking" glow on through short pauses between words. */
 const SPEAK_HOLD_MS = 350;
 const METER_EVERY_MS = 100;
+/** How often to check the phone hasn't quietly cut the sound off (no event always says so). */
+const SOUND_CHECK_MS = 3000;
 const MIC: MediaStreamConstraints = {
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   video: false,
@@ -176,6 +179,7 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
       if (p.stuck) clearTimeout(p.stuck);
       p.pc.onicecandidate = p.pc.ontrack = p.pc.onconnectionstatechange = null;
       p.pc.close();
+      p.audio.onpause = null;
       p.audio.srcObject = null;
       p.meter?.source.disconnect();
       if (![...peers.current.values()].some((o) => o.seat === p.seat)) setLink(p.seat, false);
@@ -193,6 +197,10 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
       const audio = new Audio();
       audio.autoplay = true;
       audio.muted = !heard(seat);
+      // The phone paused it (an interruption): play on, while the call is still ours.
+      audio.onpause = () => {
+        if (peers.current.get(key) === peer && audio.srcObject && document.visibilityState === 'visible') void audio.play().catch(() => {});
+      };
       const peer: Peer = { key, seat, session, pc, audio, pending: [], meter: null, stuck: null };
 
       // Start over, after a pause that grows with each failure so a pair that can't connect doesn't spin.
@@ -384,26 +392,44 @@ export function useVoice(view: RoomView | null, status: RoomStatus): VoiceApi {
     for (const t of stream.getAudioTracks()) t.onended = () => void recoverRef.current();
   };
 
-  // Back to the page (unlocked, switched back from another app): the phone may have paused the
-  // sound, put the audio to sleep or taken the mic. Wake it all up.
+  // The phone may pause the sound, put the audio to sleep or take the mic: when you come back to
+  // the page (unlocked, switched back from another app), but also while you stay on it (on iPhone
+  // a notification, Siri or a call ringing can do it). Wake it all up: right away when the phone
+  // says so, every few seconds in case it doesn't, and on your next tap if it refused without one.
   useEffect(() => {
     if (!joined) return;
     const wake = () => {
-      if (document.visibilityState !== 'visible') return;
+      // Left voice (it puts the audio to sleep on purpose), or not on the page.
+      if (!local.current || document.visibilityState !== 'visible') return;
       const ac = ctx.current;
-      if (ac && ac.state !== 'running') void ac.resume().catch(() => {});
+      if (ac && ac.state !== 'running' && ac.state !== 'closed') void ac.resume().catch(() => {});
       for (const p of peers.current.values()) if (p.audio.srcObject && p.audio.paused) void p.audio.play().catch(() => {});
       void recoverMic();
     };
+    const ac = ctx.current;
+    if (ac) ac.onstatechange = wake;
+    const check = setInterval(wake, SOUND_CHECK_MS);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('pageshow', wake);
     window.addEventListener('focus', wake);
+    document.addEventListener('pointerdown', wake, { capture: true });
+    document.addEventListener('touchend', wake, { capture: true });
     return () => {
+      if (ac) ac.onstatechange = null;
+      clearInterval(check);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('pageshow', wake);
       window.removeEventListener('focus', wake);
+      document.removeEventListener('pointerdown', wake, { capture: true });
+      document.removeEventListener('touchend', wake, { capture: true });
     };
   }, [joined, recoverMic]);
+
+  // The game sounds stay awake during the call (see setKeepAwake).
+  useEffect(() => {
+    setKeepAwake(joined);
+    return () => setKeepAwake(false);
+  }, [joined]);
 
   const join = useCallback(async () => {
     if (!supported || local.current) return;

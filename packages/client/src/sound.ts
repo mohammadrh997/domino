@@ -12,24 +12,57 @@ const listeners = new Set<(m: boolean) => void>();
 /** A running audio context keeps the phone's sound hardware awake: let it sleep between sounds. */
 const SLEEP_AFTER_MS = 6000;
 let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * In voice chat the call keeps the sound hardware on anyway, and on iPhone putting the sounds to
+ * sleep and waking them every few seconds while the mic is on reshuffles the phone's sound setup.
+ */
+let keepAwake = false;
 function sleepSoon() {
   clearTimeout(sleepTimer);
+  if (keepAwake) return;
   sleepTimer = setTimeout(() => {
-    if (ctx?.state === 'running') void ctx.suspend();
+    if (ctx?.state === 'running' && !keepAwake) void ctx.suspend();
   }, SLEEP_AFTER_MS);
+}
+
+/**
+ * Not playing, and not because we put it to sleep: the phone took the sound away (on iPhone a
+ * notification, Siri, a call ringing, Control Center: the state is then "interrupted").
+ */
+function cutOff(ac: AudioContext): boolean {
+  return ac.state !== 'running' && ac.state !== 'closed' && ((ac.state as string) === 'interrupted' || keepAwake);
+}
+
+/** Start the sound again. Phones may refuse until the next tap, which tries again (see below). */
+function wake(ac: AudioContext) {
+  if (ac.state !== 'running' && ac.state !== 'closed') void ac.resume().catch(() => {});
 }
 
 function audio(): AudioContext | null {
   if (muted) return null;
   try {
-    if (!ctx) ctx = new AudioContext();
+    if (!ctx) {
+      const ac = new AudioContext();
+      ctx = ac;
+      // Taken away while you're still here: take it back right away.
+      ac.onstatechange = () => {
+        if (!muted && document.visibilityState === 'visible' && cutOff(ac)) wake(ac);
+      };
+    }
     // Sounds scheduled while it wakes up play as soon as it's running.
-    if (ctx.state === 'suspended') void ctx.resume();
+    wake(ctx);
     sleepSoon();
     return ctx;
   } catch {
     return null;
   }
+}
+
+/** Voice chat on or off: keep the game sounds awake while it's on. */
+export function setKeepAwake(on: boolean) {
+  keepAwake = on;
+  if (on && ctx && !muted) wake(ctx);
+  else sleepSoon();
 }
 
 if (typeof document !== 'undefined') {
@@ -38,6 +71,14 @@ if (typeof document !== 'undefined') {
   };
   document.addEventListener('pointerdown', unlock, { once: true, capture: true });
   document.addEventListener('keydown', unlock, { once: true, capture: true });
+  // After the phone cut the sound off, a tap anywhere (or coming back to the page) brings it back.
+  const recover = () => {
+    if (!muted && ctx && document.visibilityState === 'visible' && cutOff(ctx)) wake(ctx);
+  };
+  document.addEventListener('pointerdown', recover, { capture: true });
+  document.addEventListener('touchend', recover, { capture: true });
+  document.addEventListener('visibilitychange', recover);
+  window.addEventListener('pageshow', recover);
 }
 
 export function isMuted() {
