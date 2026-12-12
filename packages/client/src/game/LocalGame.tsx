@@ -64,7 +64,7 @@ export function LocalGame({ settings, onQuit }: { settings: Settings; onQuit: ()
     turnRemainingMs: g.deadline ? Math.max(0, g.deadline - Date.now()) : null,
     turnTotalMs: g.deadline ? settings.timer * 1000 : null,
     log: g.log,
-    act: g.act,
+    act: (action) => g.act(action),
     react,
     reaction,
     round: { onNext: g.nextRound, waiting: false, waitingFor: [] },

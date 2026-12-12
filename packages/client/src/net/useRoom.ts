@@ -35,6 +35,7 @@ export function useRoom() {
   /** Set when we get bounced out of a room (e.g. the server restarted). */
   const [notice, setNotice] = useState<string | null>(null);
   const [reaction, setReaction] = useState<Reaction | null>(null);
+  const [slam, setSlam] = useState<{ seat: number; id: number; power: number } | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   viewRef.current = view;
 
@@ -68,6 +69,7 @@ export function useRoom() {
     const onDisconnect = () => setStatus('offline');
     s.on('room:state', onState);
     s.on('room:reaction', setReaction);
+    s.on('room:slam', setSlam);
     s.on('room:gone', onGone);
     s.on('connect', onConnect);
     s.on('disconnect', onDisconnect);
@@ -76,6 +78,7 @@ export function useRoom() {
     return () => {
       s.off('room:state', onState);
       s.off('room:reaction', setReaction);
+      s.off('room:slam', setSlam);
       s.off('room:gone', onGone);
       s.off('connect', onConnect);
       s.off('disconnect', onDisconnect);
@@ -113,7 +116,9 @@ export function useRoom() {
     start: () => call((s) => s.emitWithAck('room:start')),
     lobby: () => call((s) => s.emitWithAck('room:lobby')),
     again: () => call((s) => s.emitWithAck('game:again')),
-    act: (action: Action) => call((s) => s.emitWithAck('game:action', { action })),
+    act: (action: Action, slam?: number) => call((s) => s.emitWithAck('game:action', slam ? { action, slam } : { action })),
+    /** The newest tile someone else slammed down. */
+    slam,
     ready: () => getSocket().emit('game:ready'),
     reaction,
     react: (text: string) => getSocket().emit('game:react', { text }),

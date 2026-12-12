@@ -49,7 +49,10 @@ export interface GameController {
   turnTotalMs: number | null;
   log: LogLine[];
   roomCode?: string;
-  act(action: Action): void;
+  /** `slam`: the tile was banged down, this hard (0–1): the tiles around it scatter for everyone. */
+  act(action: Action, slam?: number): void;
+  /** The newest tile someone else slammed down (online). */
+  slam?: { seat: number; id: number; power: number } | null;
   /** Send a quick reaction (one of REACTIONS). */
   react(text: string): void;
   /** The newest reaction from anyone at the table. */

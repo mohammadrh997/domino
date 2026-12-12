@@ -12,7 +12,7 @@ import {
   type End,
   type Tile,
 } from '@domino/engine';
-import { Board, type Ghost } from '../board/Board';
+import { Board, SLAM_LAND_MS, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
 import { sfx } from '../sound';
 import type { GameController, SeatVoiceUi } from './controller';
@@ -104,6 +104,22 @@ function nearestEnd(x: number, y: number): End | null {
 }
 
 /** Where a dragged tile would go: the spot under it, or the closest one while over the board. */
+/**
+ * Did the drag end with a quick flick down? Then how hard (full, or a bit less for a slower flick),
+ * else 0. The flick starts at the highest point of the last moment of the drag.
+ */
+function slamPower(trail: readonly { t: number; y: number }[], y: number, t: number): number {
+  let top: { t: number; y: number } | null = null;
+  for (const s of trail) if (!top || s.y <= top.y) top = s;
+  if (!top) return 0;
+  const drop = y - top.y;
+  const ms = t - top.t;
+  if (drop < SLAM_DROP_PX || ms <= 0 || ms > SLAM_DROP_MS) return 0;
+  const speed = drop / ms;
+  if (speed < SLAM_SPEED) return 0;
+  return speed >= SLAM_FULL_SPEED ? 1 : SLAM_SOFT;
+}
+
 function dropTarget(x: number, y: number): End | null {
   return endAt(x, y) ?? (overBoard(x, y) ? nearestEnd(x, y) : null);
 }
@@ -124,6 +140,24 @@ const DEAL_STEP_MS = 30;
 const DEAL_ANIM_MS = DEAL_STEP_MS * 4 * 8 + 500;
 
 const DRAG_START_PX = 8;
+/**
+ * A slam: end the drag with a quick flick down onto the board, like banging the tile on the table.
+ * The last stretch goes down at least this far...
+ */
+const SLAM_DROP_PX = 30;
+/** ...in at most this long (aiming, nudging the tile back down, is slower)... */
+const SLAM_DROP_MS = 250;
+/** ...and at least this fast, in screen pixels per millisecond. */
+const SLAM_SPEED = 0.35;
+/** A flick this fast (or faster) slams at full strength; slower ones only a little less. */
+const SLAM_FULL_SPEED = 1;
+const SLAM_SOFT = 0.8;
+/** How far back the drag is remembered, to find where the flick down started. */
+const SLAM_TRAIL_MS = 300;
+/** How long the mouse rests on a tile before its spot on the board shows. */
+const HOVER_DELAY_MS = 120;
+/** A real mouse (phones can fake hovering after a tap: no previews there). */
+const HAS_MOUSE = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 type SeatPos = 'top' | 'left' | 'right';
 
@@ -133,12 +167,51 @@ export function Game({ c }: { c: GameController }) {
   const players = view.handCounts.length;
   const teams = view.mode === 'block4';
   const [selected, setSelected] = useState<string | null>(null);
+  /**
+   * With a mouse, the tile under the pointer: its spot on the board shows before you click, like
+   * holding a tile does on a phone. Shown after a moment, so sweeping across the hand doesn't flash.
+   */
+  const [hovered, setHovered] = useState<string | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  function onHoverTile(e: RPointerEvent<HTMLButtonElement>, key: string | null) {
+    clearTimeout(hoverTimer.current);
+    if (key === null) return setHovered(null);
+    if (e.pointerType !== 'mouse' || !HAS_MOUSE()) return;
+    hoverTimer.current = setTimeout(() => setHovered(key), HOVER_DELAY_MS);
+  }
   // Watching: the table is seen from seat 0's side, and nothing is yours to play.
   const watching = view.spectating;
   const myTurn = !watching && view.phase === 'playing' && view.current === me;
   const turnKey = `${view.round}:${view.line.length}:${view.current}:${view.phase}`;
 
+  // A tile slammed down: the table shakes and the tiles rattle. By anyone (a fast flick onto the
+  // board), and on its own for the big moments: the tile that ends the round.
+  const [shake, setShake] = useState<{ id: number; power: number } | null>(null);
+  const lastSlam = useRef(0);
+  function slamTable(power = 1) {
+    const now = Date.now();
+    if (now - lastSlam.current < 400) return; // the same slam seen twice (your flick, and the round ending)
+    lastSlam.current = now;
+    setShake((s) => ({ id: (s?.id ?? 0) + 1, power }));
+    setTimeout(() => sfx.slam(), SLAM_LAND_MS);
+  }
+  useEffect(() => {
+    if (c.slam) slamTable(c.slam.power);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.slam?.id]);
+  const lastLine = useRef({ round: view.round, length: view.line.length, phase: view.phase });
+  useEffect(() => {
+    const was = lastLine.current;
+    lastLine.current = { round: view.round, length: view.line.length, phase: view.phase };
+    const endedOnATile = was.round === view.round && was.phase === 'playing' && view.phase !== 'playing' && view.line.length > was.length;
+    if (endedOnATile && !replayed) slamTable();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.round, view.line.length, view.phase]);
+
   const [drag, setDrag] = useState<Drag | null>(null);
+  /** Where the dragged tile has been lately: to tell a flick down (a slam) from a gentle drop. */
+  const trail = useRef<{ t: number; y: number }[]>([]);
   const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean } | null>(null);
   // The finger's position and the floating tile are handled outside React: a move is one style change.
   const pointer = useRef({ x: 0, y: 0 });
@@ -330,8 +403,9 @@ export function Game({ c }: { c: GameController }) {
   const movesFor = (t: Tile) => view.legalMoves.filter((m) => sameTile(m.tile, t));
 
   const ghosts: Ghost[] = useMemo(() => {
-    if (!selected || !myTurn) return [];
-    const t = hand.find((h) => tileKey(h) === selected);
+    const shown = selected ?? hovered;
+    if (!shown || !myTurn) return [];
+    const t = hand.find((h) => tileKey(h) === shown);
     const ends = openEnds(view.line);
     if (!t) return [];
     if (!ends) {
@@ -353,7 +427,7 @@ export function Game({ c }: { c: GameController }) {
               : { tile: t, left: pip, right: other, player: me, order },
         };
       });
-  }, [selected, myTurn, view.line, view.legalMoves, hand, me]);
+  }, [selected, hovered, myTurn, view.line, view.legalMoves, hand, me]);
 
   function onTapTile(t: Tile) {
     if (!myTurn) return;
@@ -381,6 +455,7 @@ export function Game({ c }: { c: GameController }) {
     if (e.button !== 0) return;
     e.preventDefault();
     press.current = { key: tileKey(t), tile: t, x: e.clientX, y: e.clientY, dragging: false };
+    trail.current = [];
     const move = (ev: PointerEvent) => handlers.current.move(ev);
     const up = (ev: PointerEvent) => {
       stop();
@@ -410,6 +485,8 @@ export function Game({ c }: { c: GameController }) {
     const p = press.current;
     if (!p) return;
     pointer.current = { x: e.clientX, y: e.clientY };
+    trail.current.push({ t: e.timeStamp, y: e.clientY });
+    while (trail.current.length > 1 && e.timeStamp - trail.current[0]!.t > SLAM_TRAIL_MS) trail.current.shift();
     if (!p.dragging) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START_PX) return;
       p.dragging = true;
@@ -480,7 +557,9 @@ export function Game({ c }: { c: GameController }) {
     const hot = dropTarget(at.x, at.y);
     const end: End | null = hot && moves.some((m) => m.end === hot) ? hot : null;
     if (end) {
-      c.act({ type: 'play', player: me, tile: p.tile, end });
+      const power = slamPower(trail.current, at.y, e.timeStamp);
+      if (power) slamTable(power);
+      c.act({ type: 'play', player: me, tile: p.tile, end }, power || undefined);
       return;
     }
     // Let go somewhere else: the tile slides back to its place in your hand.
@@ -639,6 +718,7 @@ export function Game({ c }: { c: GameController }) {
             me={me}
             players={players}
             names={names.map((n, i) => (i === me && !watching ? 'You' : n))}
+            shake={shake}
           />
           {view.mode === 'draw2' && (
             <div className="boneyard" title="Tiles left to draw">
@@ -812,6 +892,8 @@ export function Game({ c }: { c: GameController }) {
                 // Mouse and touch go through the pointer handlers; keyboard "clicks" (detail 0) still work.
                 onClick={(e) => e.detail === 0 && onTapTile(t)}
                 onPointerDown={(e) => !watching && onPointerDown(e, t)}
+                onPointerEnter={(e) => !watching && onHoverTile(e, key)}
+                onPointerLeave={(e) => onHoverTile(e, null)}
                 onContextMenu={(e) => e.preventDefault()}
                 aria-disabled={!playable}
                 aria-label={`Tile ${t[0]} ${t[1]}`}

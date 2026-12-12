@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
-import type { ClientToServer, RoomSummary, RoomView, ServerToClient } from '@domino/engine';
+import { canDraw, legalMoves, type ClientToServer, type RoomSummary, type RoomView, type ServerToClient } from '@domino/engine';
 import { startServer } from '../src/server';
 
 type Client = Socket<ServerToClient, ClientToServer>;
@@ -81,6 +81,43 @@ describe('server over sockets', () => {
     a.emit('game:react', { text: '<script>' }); // not on the list: ignored
     a.emit('game:react', { text: '😂' });
     expect(await got).toMatchObject({ seat: 0, text: '😂' });
+  });
+
+  it('a slammed tile shakes the others\' tables; a gentle one does not', async () => {
+    const a = client('slam-player-a');
+    const created = await a.emitWithAck('room:create', { name: 'A', mode: 'draw2', timer: 0 });
+    const code = created.ok ? created.code : '';
+    const b = client('slam-player-b');
+    await b.emitWithAck('room:join', { code, name: 'B' });
+    const slams: { a: number[][]; b: number[][] } = { a: [], b: [] };
+    a.on('room:slam', (s) => slams.a.push([s.seat, s.power]));
+    b.on('room:slam', (s) => slams.b.push([s.seat, s.power]));
+    const started = nextState(a, (v) => v.phase === 'game');
+    await a.emitWithAck('room:start');
+    await started;
+
+    const room = server.rooms.get(code)!;
+    /** The player whose turn it is plays a tile (drawing first if they have to). Returns their seat. */
+    const play = async (slam?: number) => {
+      for (;;) {
+        const g = room.game!;
+        const who = g.current === 0 ? a : b;
+        const m = legalMoves(g, g.current)[0];
+        if (!m) {
+          expect(canDraw(g, g.current)).toBe(true);
+          await who.emitWithAck('game:action', { action: { type: 'draw', player: g.current } });
+          continue;
+        }
+        const r = await who.emitWithAck('game:action', { action: { type: 'play', player: g.current, tile: m.tile, end: m.end }, slam });
+        expect(r.ok).toBe(true);
+        return g.current;
+      }
+    };
+    await play();
+    const seat = await play(0.8);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seat === 0 ? slams.b : slams.a).toEqual([[seat, 0.8]]);
+    expect(seat === 0 ? slams.a : slams.b).toEqual([]);
   });
 
   it('voice: everyone sees who is in voice and muted; setup messages reach only the player meant', async () => {

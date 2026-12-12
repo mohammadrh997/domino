@@ -54,12 +54,13 @@ export function OnlineGame({
     roomCode: view.code,
     react: room.react,
     reaction: room.reaction,
-    act: async (action) => {
+    slam: room.slam,
+    act: async (action, slam) => {
       if (action.type === 'play') {
         const next = predictPlay(serverGame, action.tile, action.end);
         if (next) setPredicted({ base: serverGame, view: next });
       }
-      const r = await room.act(action);
+      const r = await room.act(action, slam);
       if (!r.ok) {
         setPredicted(null);
         onError(r.error);

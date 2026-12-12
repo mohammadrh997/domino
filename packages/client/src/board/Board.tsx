@@ -19,6 +19,68 @@ interface Props {
   players: number;
   /** Name per seat for the last tile's tag ("You" for yours). */
   names: string[];
+  /**
+   * A tile slammed down, this hard (0–1; a new id for each slam): the tiles right around it get
+   * knocked, then slide back.
+   */
+  shake?: { id: number; power: number } | null;
+}
+
+/** A slammed tile hits the table this long after it starts sliding in. */
+export const SLAM_LAND_MS = 420;
+
+/**
+ * The slammed tile (the newest, marked `tile-shake-hit`) knocks the tiles right around it: they're
+ * pushed away from it, a bit twisted, and slide back into line. Tiles further off don't move.
+ */
+function scatterAround(root: SVGGElement, power: number) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const hitEl = root.querySelector<SVGGElement>('.tile-shake-hit');
+  // Where a tile sits on screen: its centre is its own (0, 0), and it's 2 units long. (Measured from
+  // its place, not its picture: the slammed tile may still be sliding in.)
+  const at = (el: SVGGElement) => el.getScreenCTM();
+  const hit = hitEl && at(hitEl);
+  if (!hitEl || !hit) return;
+  const tileLen = 2 * Math.hypot(hit.a, hit.b);
+  /** Only tiles this close (centre to centre) get knocked. */
+  const reach = tileLen * 3.2 * (0.6 + 0.4 * power);
+  // The slammed tile itself comes down hard: a jolt as it hits.
+  hitEl.animate(
+    [{ transform: 'scale(1.12)' }, { transform: 'scale(0.94)', offset: 0.25 }, { transform: 'scale(1.02)', offset: 0.6 }, { transform: 'none' }],
+    { duration: 260, easing: 'ease-out' },
+  );
+  for (const el of root.querySelectorAll<SVGGElement>('.tile-shake')) {
+    if (el === hitEl) continue;
+    const ctm = at(el);
+    if (!ctm) continue;
+    const vx = ctm.e - hit.e;
+    const vy = ctm.f - hit.f;
+    const dist = Math.hypot(vx, vy);
+    if (dist > reach || dist === 0) continue;
+    const force = 1 - dist / reach;
+    // Pushed away from the slam, in screen pixels, turned into the tile's own drawing units.
+    const push = power * tileLen * (0.18 + 0.5 * force * force) * (0.75 + Math.random() * 0.5);
+    const sx = (vx / dist) * push;
+    const sy = (vy / dist) * push;
+    const m = ctm.inverse();
+    const dx = m.a * sx + m.c * sy;
+    const dy = m.b * sx + m.d * sy;
+    const turn = power * (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 30) * (0.3 + force);
+    // Knocked flying (they jump a little off the table, so a touch bigger), land scattered, lie there
+    // a moment, then slide back into line.
+    const flying = `translate(${dx * 0.85}px, ${dy * 0.85}px) rotate(${turn * 0.8}deg) scale(${1 + 0.1 * force})`;
+    const landed = `translate(${dx}px, ${dy}px) rotate(${turn}deg)`;
+    el.animate(
+      [
+        { transform: 'none', easing: 'cubic-bezier(0.1, 0.8, 0.3, 1)' },
+        { transform: flying, offset: 0.07 },
+        { transform: landed, offset: 0.14 },
+        { transform: landed, offset: 0.5, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' },
+        { transform: 'none' },
+      ],
+      { duration: 1700, delay: Math.random() * 30 },
+    );
+  }
 }
 
 function useSize<T extends HTMLElement>() {
@@ -68,8 +130,15 @@ interface LastTag {
   side: 'top' | 'bottom' | 'left' | 'right';
 }
 
-export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: Props) {
+export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, shake }: Props) {
   const [ref, size] = useSize<HTMLDivElement>();
+  // A slam: once the tile lands, knock the tiles around it.
+  useEffect(() => {
+    if (!shake) return;
+    const t = setTimeout(() => rootRef.current && scatterAround(rootRef.current, shake.power), SLAM_LAND_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shake?.id]);
   // The line runs along the board's long side: across on a wide screen, top to bottom on a phone
   // held upright (the whole layout is turned a quarter). Then a long middle line and one more line
   // each side is usually enough for a whole round.
@@ -316,9 +385,11 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names }: P
             const slide = isNew && !(seen.back && seen.sig === sig);
             return (
               <g key={keyOf(t)} transform={transformOf(p)} ref={isNew ? lastRef : undefined}>
-                <g className={slide ? 'tile-new' : undefined} style={slide ? slideFrom(t, p) : undefined}>
-                  <TileFace top={p.top} bottom={p.bottom} />
-                  {isNew && <rect x={-0.5} y={-1} width={1} height={2} rx={0.13} className="last-ring" />}
+                <g className={`tile-shake ${isNew ? 'tile-shake-hit' : ''}`}>
+                  <g className={slide ? 'tile-new' : undefined} style={slide ? slideFrom(t, p) : undefined}>
+                    <TileFace top={p.top} bottom={p.bottom} />
+                    {isNew && <rect x={-0.5} y={-1} width={1} height={2} rx={0.13} className="last-ring" />}
+                  </g>
                 </g>
               </g>
             );

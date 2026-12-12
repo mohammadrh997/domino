@@ -1071,6 +1071,10 @@ button {
 }
 
 /* A new tile slides in from the player who played it. */
+.tile-shake {
+  transform-box: fill-box;
+  transform-origin: center;
+}
 .tile-new {
   transform-box: fill-box;
   transform-origin: center;

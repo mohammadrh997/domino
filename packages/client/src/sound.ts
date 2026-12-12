@@ -283,6 +283,17 @@ export const sfx = {
     thud(ac, t, 220, 0.07, 2.2);
     if (Math.random() < 0.7) clack(ac, t + vary(0.028, 0.35), pitch * 1.04, 0.32);
   },
+  /** A tile slammed down: a heavy knock on the table, then the other tiles rattling as they jump. */
+  slam() {
+    const ac = audio();
+    if (!ac) return;
+    const t = ac.currentTime + 0.005;
+    thud(ac, t, 90, 0.22, 7);
+    thud(ac, t, 170, 0.12, 4);
+    clack(ac, t, vary(0.85, 0.05), 1.8);
+    // The knocked tiles clattering as they land.
+    for (let i = 0; i < 9; i++) clack(ac, t + 0.04 + i * vary(0.03, 0.5), vary(1.1, 0.15), Math.max(0.08, 0.45 - i * 0.04));
+  },
   /** Knock knock on the table: the way players pass in real life. */
   knock() {
     const ac = audio();

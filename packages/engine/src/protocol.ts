@@ -172,7 +172,8 @@ export interface ClientToServer {
   'room:replay': (p: { step: number | null }, ack: (r: Ack) => void) => void;
   'room:start': (ack: (r: Ack) => void) => void;
   'room:lobby': (ack: (r: Ack) => void) => void;
-  'game:action': (p: { action: Action }, ack: (r: Ack) => void) => void;
+  /** A move. `slam`: the tile was banged down, this hard (0–1), so the tiles around it scatter for everyone. */
+  'game:action': (p: { action: Action; slam?: number }, ack: (r: Ack) => void) => void;
   'game:ready': () => void;
   'game:again': (ack: (r: Ack) => void) => void;
   'game:react': (p: { text: string }) => void;
@@ -192,6 +193,8 @@ export interface ServerToClient {
   'rooms:list': (rooms: RoomSummary[]) => void;
   /** Someone in the room sent a quick reaction. */
   'room:reaction': (r: Reaction) => void;
+  /** The player in `seat` slammed their tile down (sent to everyone but them). */
+  'room:slam': (p: { seat: number; id: number; power: number }) => void;
   /** From the player in seat `from`, in their voice session `session`. */
   'voice:signal': (p: { from: number; session: number; data: VoiceSignal }) => void;
 }

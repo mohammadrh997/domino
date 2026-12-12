@@ -228,7 +228,20 @@ export function startServer(opts: ServerOptions = {}) {
     socket.on('room:settings', (p, ack) => handle(ack, () => (room().updateSettings(playerId, p), {})));
     socket.on('room:start', (ack) => handle(ack, () => (room().start(playerId), {})));
     socket.on('room:lobby', (ack) => handle(ack, () => (room().backToLobby(playerId), {})));
-    socket.on('game:action', (p, ack) => handle(ack, () => (room().act(playerId, p?.action), {})));
+    socket.on('game:action', (p, ack) =>
+      handle(ack, () => {
+        const r = room();
+        r.act(playerId, p?.action);
+        // Slammed down: the others' tables shake too (the player's own page already did).
+        const power = Number(p?.slam);
+        if (power > 0 && p.action?.type === 'play') {
+          const seat = r.seatOf(playerId);
+          const msg = { seat: seat ?? -1, id: Date.now() * 10 + (seat ?? 0), power: Math.min(1, power) };
+          for (const m of r.members()) if (m.playerId !== playerId) socketOfPlayer.get(m.playerId)?.emit('room:slam', msg);
+        }
+        return {};
+      }),
+    );
     socket.on('game:again', (ack) => handle(ack, () => (room().playAgain(playerId), {})));
     socket.on('game:ready', () => handle(undefined, () => (room().markReady(playerId), {})));
     socket.on('game:react', (p) =>
