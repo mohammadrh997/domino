@@ -1239,6 +1239,10 @@ button {
   color: var(--cream);
   opacity: 1;
 }
+/* The newest move above your hand: phones only (see the phone rules). */
+.last-move {
+  display: none;
+}
 
 /* ---------- Seats: brass name plates ---------- */
 
@@ -3023,10 +3027,6 @@ button {
   .seat {
     padding: 0.2rem;
   }
-  .back-tile-side {
-    width: 60px;
-    margin-top: 3px;
-  }
   .pass-bubble {
     font-size: 1.2rem;
     padding: 0.2rem 0.85rem;
@@ -3044,9 +3044,18 @@ button {
     font-size: 0.72rem;
     padding: 0.15rem 0.3rem;
   }
+  /* Everyone's tiles the same size: standing up at the top, lying down at the sides (twice as
+     wide, so the same tile). The side rule names both classes so the top one can't override it. */
   .back-tile {
-    width: 30px;
+    width: 24px;
     margin-left: 3px;
+  }
+  .back-tile.back-tile-side {
+    width: 48px;
+    margin: 3px 0 0;
+  }
+  .back-tile.back-tile-side:first-child {
+    margin-top: 0;
   }
   .open-tile {
     width: 30px;
@@ -3083,6 +3092,84 @@ button {
   }
   .reveal li {
     grid-template-columns: 5.5rem 1fr auto;
+  }
+  /* The board takes the whole table: the other players sit over its edges (top, left, right)
+     instead of in rows and columns of their own. */
+  .game-2p .table,
+  .game-4p .table {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'board';
+  }
+  .seat-top,
+  .game-4p .seat-left,
+  .game-4p .seat-right {
+    grid-area: board;
+    z-index: 5;
+    padding: 0.25rem 0.2rem;
+    border-radius: 10px;
+    background: rgba(12, 28, 20, 0.55);
+    backdrop-filter: blur(2px);
+  }
+  /* The top player: a slim strip like the side players, name beside the tiles. */
+  .seat-top {
+    align-self: start;
+    flex-direction: row;
+    gap: 0.3rem;
+    margin-top: 6px;
+  }
+  .seat-top .seat-label {
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.72rem;
+    padding: 0.15rem 0.3rem;
+  }
+  .seat-top .seat-count {
+    margin-left: 0.3rem;
+  }
+  /* No wooden rim on a phone: the felt goes edge to edge, and the room goes to the tiles. */
+  .board-wrap {
+    --rim: 0px;
+    --stud-size: 0px;
+    --felt-radius: 14px;
+    margin: 0;
+    box-shadow:
+      inset 0 0 0 1px rgba(216, 180, 106, 0.35),
+      inset 0 5px 18px rgba(0, 0, 0, 0.5),
+      0 8px 20px rgba(0, 0, 0, 0.45);
+  }
+  .board-wrap::before,
+  .board-wrap::after {
+    display: none;
+  }
+  /* The tiles stay out of the strip the top player sits in: the line turns before it gets there. */
+  .board {
+    top: var(--top-seat-room, 62px);
+  }
+  /* Staggered, so the two don't hold up the same stretch of the line: the right player sits a bit
+     higher, the left player a bit lower. */
+  .game-4p .seat-left {
+    justify-self: start;
+    align-self: end;
+    margin: 0 0 40px 10px;
+  }
+  .game-4p .seat-right {
+    justify-self: end;
+    align-self: start;
+    margin: 80px 10px 0 0;
+  }
+  /* The move list would cover tiles: the newest move goes above your hand instead. */
+  .log {
+    display: none;
+  }
+  .last-move {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 0.75rem;
+    color: var(--cream-dim);
+    padding: 0 0.2rem;
   }
 }
 
@@ -3133,9 +3220,13 @@ button {
     width: 17px;
     margin-left: 3px;
   }
-  .back-tile-side {
+  /* Both classes, so the gap between tiles in a row (above) can't push these sideways. */
+  .back-tile.back-tile-side {
     width: 34px;
-    margin-top: 2px;
+    margin: 2px 0 0;
+  }
+  .back-tile.back-tile-side:first-child {
+    margin-top: 0;
   }
   .open-tile {
     width: 20px;
@@ -3243,6 +3334,76 @@ button {
   }
   .sheet-pop {
     padding-top: 2.4rem;
+  }
+  /* The board takes the whole table, with no wooden rim: the other players sit over its edges
+     instead of in rows and columns of their own. The side players are staggered (right higher,
+     left lower) so the two don't hold up the same stretch of the line. */
+  .game-2p .table,
+  .game-4p .table {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'board';
+  }
+  .seat-top,
+  .game-4p .seat-left,
+  .game-4p .seat-right {
+    grid-area: board;
+    z-index: 5;
+    border-radius: 10px;
+    background: rgba(12, 28, 20, 0.55);
+    backdrop-filter: blur(2px);
+  }
+  .seat-top {
+    align-self: start;
+    margin-top: 4px;
+  }
+  .game-4p .seat-left {
+    justify-self: start;
+    align-self: end;
+    margin: 0 0 6px 6px;
+  }
+  /* Between rounds the bar for stepping back through the round reaches into the board's bottom
+     edge: the left player moves up out of its way. */
+  .game-4p.game-round-over .seat-left {
+    margin-bottom: 28px;
+  }
+  .game-4p .seat-right {
+    justify-self: end;
+    align-self: start;
+    margin: 6px 6px 0 0;
+  }
+  .board-wrap {
+    --rim: 0px;
+    --stud-size: 0px;
+    margin: 0;
+    box-shadow:
+      inset 0 0 0 1px rgba(216, 180, 106, 0.35),
+      inset 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+  .board-wrap::before,
+  .board-wrap::after {
+    display: none;
+  }
+  /* Some room kept free under the player across, but only about half the plate's height, so the
+     tiles sit near the middle of the board instead of low down. */
+  .board {
+    top: 22px;
+  }
+  /* The move list would cover tiles: the newest move sits at the left of the bar above your hand. */
+  .log {
+    display: none;
+  }
+  .last-move {
+    display: block;
+    position: absolute;
+    left: max(0.7rem, env(safe-area-inset-left));
+    top: 0.15rem;
+    max-width: 30%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 0.7rem;
+    color: var(--cream-dim);
   }
 }
 

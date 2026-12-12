@@ -832,6 +832,12 @@ export function Game({ c }: { c: GameController }) {
               )}
           </div>
         )}
+        {/* Phones: the newest move, here instead of on the board (where it would cover tiles). */}
+        {!roundOver && c.log.length > 0 && (
+          <div className="last-move" aria-hidden>
+            {c.log[c.log.length - 1]!.text}
+          </div>
+        )}
         <div className="me-bar">
           <span className="me-name">
             {roundOver && view.roundResult!.winner === me && <span className="winner-star">★</span>}
