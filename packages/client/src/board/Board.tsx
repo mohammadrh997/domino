@@ -147,7 +147,11 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
   // The line runs along the board's long side: across on a wide screen, top to bottom on a phone
   // held upright (the whole layout is turned a quarter). Then a long middle line and one more line
   // each side is usually enough for a whole round.
-  const portrait = size.h > size.w * 1.1;
+  // On a phone held upright the other players sit over the board's left and right edges, so the
+  // line runs top to bottom even when the board comes out nearly square (voice buttons, a short
+  // browser window): across, it would run under them.
+  const phoneUpright = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 560px)').matches;
+  const portrait = size.h > size.w * (phoneUpright ? 0.75 : 1.1);
   const aspect = portrait ? size.h / size.w : size.w / size.h;
   // On a phone held upright the board is narrow, so the line turns sooner and the tiles are drawn
   // bigger (about 1.3 times what a 10-unit row would give).

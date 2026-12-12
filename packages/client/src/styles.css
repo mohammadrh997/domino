@@ -3472,24 +3472,34 @@ html.lite .seat-right {
     gap: 0;
   }
   .round-label .icon-btn {
-    width: 30px;
+    width: 28px;
     margin-left: 0;
   }
   .score {
     gap: 0.3rem;
     padding: 0.15rem 0.35rem;
   }
+  .score-name {
+    letter-spacing: 0.03em;
+  }
   .topbar {
     gap: 0.2rem;
     padding-left: 0.4rem;
     padding-right: 0.4rem;
   }
+  /* No room for the room code beside the scores (with the watch button too, "Them" got cut off):
+     it's in the score sheet instead, a tap on the scores away. */
   .round-label .room-chip {
-    font-size: 0.7rem;
-    letter-spacing: 0.04em;
-    padding: 0.05rem 0.25rem;
-    margin-right: 0.1rem;
+    display: none;
   }
+  .score-sheet .sheet-room {
+    display: inline-block;
+  }
+}
+.sheet-room {
+  display: none;
+  margin: 0 0.5rem 0 auto;
+  font-size: 0.75rem;
 }
 
 /* ---------- Host menu: mute someone, or take them out of the room ---------- */

@@ -104,16 +104,20 @@ export function ScoreSheet({
   view,
   sideLabel,
   onClose,
+  roomCode,
 }: {
   view: PlayerView;
   sideLabel: (side: number) => string;
   onClose?: () => void;
+  /** Shown here on a phone, where the top bar has no room for it. */
+  roomCode?: string;
 }) {
   const sides = [view.yourTeam, 1 - view.yourTeam];
   return (
     <section className="score-sheet" aria-label="Score sheet">
       <header className="score-sheet-head">
         <h3>Score sheet</h3>
+        {roomCode && <span className="room-chip sheet-room">Room {roomCode}</span>}
         {onClose && (
           <button className="icon-btn" onClick={onClose} aria-label="Close the score sheet">
             ✕

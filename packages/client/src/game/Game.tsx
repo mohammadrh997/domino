@@ -744,7 +744,7 @@ export function Game({ c }: { c: GameController }) {
       {sheetOpen && (
         <div className="sheet-pop" onClick={() => setSheetOpen(false)}>
           <div onClick={(e) => e.stopPropagation()}>
-            <ScoreSheet view={view} sideLabel={sideLabel} onClose={() => setSheetOpen(false)} />
+            <ScoreSheet view={view} sideLabel={sideLabel} roomCode={c.roomCode} onClose={() => setSheetOpen(false)} />
           </div>
         </div>
       )}
