@@ -7,7 +7,6 @@ services:
     # Open to this server only: nginx reaches it, the internet goes through nginx.
     ports:
       - "127.0.0.1:3001:3001"
-    # The voice relay keys (see .env.example). Without the file the game still runs, without the relay.
+    # The voice relay keys: copy .env.example to .env first (it may stay empty: no relay then).
     env_file:
-      - path: .env
-        required: false
+      - .env
