@@ -1,0 +1,13 @@
+# The game, behind the nginx already on the server. See DEPLOY.md.
+services:
+  domino:
+    build: .
+    restart: unless-stopped
+    init: true
+    # Open to this server only: nginx reaches it, the internet goes through nginx.
+    ports:
+      - "127.0.0.1:3001:3001"
+    # The voice relay keys (see .env.example). Without the file the game still runs, without the relay.
+    env_file:
+      - path: .env
+        required: false
