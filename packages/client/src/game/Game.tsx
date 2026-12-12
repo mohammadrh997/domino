@@ -981,7 +981,8 @@ function Seat({
         {voice && <SeatMic voice={voice} name={name} onToggle={onToggleVoice} />}
         {hostMenu}
         {bot && <span className="tag tag-dim">bot</span>}
-        {offline && <span className="tag tag-dim">offline</span>}
+        {/* Hangs under the plate instead of widening it: a long name going offline mustn't push the board. */}
+        {offline && <span className="tag tag-dim tag-offline">offline</span>}
         {/* Always there (just hidden off-turn), so the name plate doesn't widen on their turn and
             nudge the whole table. */}
         <span className={`thinking ${active ? '' : 'thinking-off'}`} aria-label={active ? 'thinking' : undefined}>

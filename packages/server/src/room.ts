@@ -43,6 +43,11 @@ export interface RoomTiming {
   banterGapMs?: number;
   /** A bot's line comes this long after the move it's about. */
   banterDelayMs?: number;
+  /**
+   * Someone offline this long is taken out of the room: watchers, and players before the game
+   * starts (mid-game a bot takes their seat after a few missed turns, then this applies).
+   */
+  goneAfterMs?: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
@@ -52,6 +57,7 @@ export const DEFAULT_TIMING: RoomTiming = {
   autoPassMs: 1_100,
   dealMs: 1_000,
   hostGraceMs: 30_000,
+  goneAfterMs: 120_000,
 };
 
 interface Seat {
@@ -113,6 +119,10 @@ export class Room {
   /** Running while the host is offline: when it fires, someone who's here takes over. */
   private hostTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  /** Offline players and watchers, counting down to being taken out (see goneAfterMs). */
+  private goneTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Someone was taken out for being offline too long (the server forgets where they were). */
+  onGone: (playerId: string) => void = () => {};
   /** Turns in a row each seat let the clock run out on. */
   private strikes = new Map<number, number>();
   /** Players the host muted. Kept by player, so leaving and coming back doesn't undo it. */
@@ -194,6 +204,7 @@ export class Room {
       const seat = this.seats[existing]!;
       seat.connected = true;
       seat.name = cleanName(name || seat.name);
+      this.stayed(playerId);
       this.changed();
       return existing;
     }
@@ -201,6 +212,7 @@ export class Room {
     if (watcher) {
       watcher.connected = true;
       watcher.name = cleanName(name || watcher.name);
+      this.stayed(playerId);
       this.changed();
       return null;
     }
@@ -225,6 +237,7 @@ export class Room {
   }
 
   leave(playerId: string): void {
+    this.stayed(playerId);
     const watcher = this.watcherOf(playerId);
     if (watcher) {
       this.watchers = this.watchers.filter((w) => w !== watcher);
@@ -292,11 +305,39 @@ export class Room {
     );
   }
 
+  /** Offline: take them out of the room if they're not back in time. */
+  private goingSoon(playerId: string): void {
+    this.stayed(playerId);
+    const t = setTimeout(
+      () =>
+        this.safely(() => {
+          this.goneTimers.delete(playerId);
+          if (this.disposed || this.members().find((m) => m.playerId === playerId)?.connected !== false) return;
+          // Mid-game a player's seat waits for the turn clock to hand it to a bot (see botTakesOver).
+          if (this.game && this.seatOf(playerId) !== null) return;
+          this.leave(playerId);
+          this.onGone(playerId);
+        }),
+      this.timing.goneAfterMs ?? 120_000,
+    );
+    t.unref?.();
+    this.goneTimers.set(playerId, t);
+  }
+
+  /** Back (or gone for good some other way): stop counting down. */
+  private stayed(playerId: string): void {
+    const t = this.goneTimers.get(playerId);
+    if (t) clearTimeout(t);
+    this.goneTimers.delete(playerId);
+  }
+
   private nameOf(playerId: string): string {
     return this.humans().find((s) => s.playerId === playerId)?.name ?? this.watcherOf(playerId)?.name ?? '';
   }
 
   setConnected(playerId: string, connected: boolean): void {
+    if (connected) this.stayed(playerId);
+    else this.goingSoon(playerId);
     const watcher = this.watcherOf(playerId);
     if (watcher) {
       watcher.connected = connected;
@@ -432,6 +473,7 @@ export class Room {
     }
     this.addLog(`${seat.name} is offline; a bot took their seat`);
     this.vacate(i);
+    if (watching) this.goingSoon(playerId);
     if (!watching) this.passHost(playerId);
     this.changed();
   }
@@ -542,6 +584,8 @@ export class Room {
     this.turnDeadline = this.turnTotal = null;
     this.ready.clear();
     this.seats = this.seats.map((s) => (s.kind === 'bot' ? { ...EMPTY } : s));
+    // Back in the room screen, anyone still offline is counted down like everyone else.
+    for (const s of this.humans()) if (!s.connected) this.goingSoon(s.playerId!);
     this.changed();
   }
 
@@ -758,6 +802,8 @@ export class Room {
     if (this.hostTimer) clearTimeout(this.hostTimer);
     if (this.sayTimer) clearTimeout(this.sayTimer);
     this.hostTimer = this.sayTimer = null;
+    for (const t of this.goneTimers.values()) clearTimeout(t);
+    this.goneTimers.clear();
   }
 
   // -------------------------------------------------------------------------

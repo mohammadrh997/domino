@@ -161,6 +161,41 @@ describe('seats', () => {
     expect(room.viewFor('host-id-1').isHost).toBe(true);
   });
 
+  it('someone offline for two minutes is taken out of the room; back in time, they keep their place', () => {
+    const { room } = makeRoom();
+    const gone = vi.fn();
+    room.onGone = gone;
+    room.join('friend-id-1', 'Sam');
+    room.join('friend-id-2', 'Lee');
+    room.setConnected('friend-id-1', false);
+    room.setConnected('friend-id-2', false);
+    vi.advanceTimersByTime(60_000);
+    room.join('friend-id-2', 'Lee'); // back in time
+    vi.advanceTimersByTime(60_000);
+    expect(room.seatOf('friend-id-1')).toBeNull();
+    expect(room.seats[1]!.kind).toBe('empty');
+    expect(room.seatOf('friend-id-2')).toBe(2);
+    expect(gone).toHaveBeenCalledWith('friend-id-1');
+    expect(gone).toHaveBeenCalledTimes(1);
+  });
+
+  it('watchers who drop off are taken out too; mid-game a seat waits for the bot to take it over', () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.join('watcher-id-1', 'Kim');
+    room.setConnected('watcher-id-1', false);
+    room.setConnected('friend-id-1', false);
+    vi.advanceTimersByTime(121_000);
+    expect(room.watcherOf('watcher-id-1')).toBeNull();
+    // Mid-game Sam keeps the seat until the turn clock hands it to a bot.
+    expect(room.seatOf('friend-id-1')).toBe(1);
+    // Back in the room screen, Sam is counted down like everyone else.
+    room.backToLobby('host-id-1');
+    vi.advanceTimersByTime(121_000);
+    expect(room.seatOf('friend-id-1')).toBeNull();
+  });
+
   it('unknown game modes are refused, even ones that look like built-in names', () => {
     expect(() => new Room('BAD1', { playerId: 'host-id-1', name: 'H' }, { mode: 'toString' as never, timer: 0 }, () => {}, timing)).toThrow(/Unknown game/);
     const { room } = makeRoom();
@@ -482,6 +517,17 @@ describe('running out of time', () => {
     room.setConnected('friend-id-1', true);
     room.moveSeat('friend-id-1', 1);
     expect(room.seatOf('friend-id-1')).toBe(1);
+  });
+
+  it('a bot took your seat and you never came back: two minutes later you are out of the room', () => {
+    const { room } = makeRoom('draw2', 30);
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.setConnected('friend-id-1', false);
+    playOn(room, () => room.seats[1]!.kind !== 'human', []);
+    expect(room.watcherOf('friend-id-1')).not.toBeNull();
+    vi.advanceTimersByTime(121_000);
+    expect(room.watcherOf('friend-id-1')).toBeNull();
   });
 
   it('online but not playing: a shorter clock, never replaced; playing yourself brings the full clock back', () => {

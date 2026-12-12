@@ -1310,6 +1310,22 @@ button {
 .seat-offline {
   opacity: 0.55;
 }
+/* Long names stop here, so the name plate (and the board beside it) keeps its size. */
+.seat-name {
+  max-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-offline {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  z-index: 2;
+  transform: translate(-50%, 2px);
+  white-space: nowrap;
+  pointer-events: none;
+}
 .tag {
   font-size: 0.62rem;
   font-weight: 700;

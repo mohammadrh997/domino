@@ -169,6 +169,11 @@ export function startServer(opts: ServerOptions = {}) {
         const code = newCode();
         // Made first: if the settings are refused, you stay in the room you're in.
         const r = new Room(code, { playerId, name: String(p?.name ?? '') }, { mode: p?.mode, timer: p?.timer, bots: p?.bots, public: p?.public !== false }, broadcast, opts.timing ?? DEFAULT_TIMING);
+        r.onGone = (pid) => {
+          // Gone for being offline too long: forget where they were, and close the room if it's empty.
+          if (roomOfPlayer.get(pid) === r.code) roomOfPlayer.delete(pid);
+          if (r.members().length === 0) closeRoom(r);
+        };
         r.onBotSay = (seat, text) => sendReaction(r, seat, text);
         leaveCurrentRoom(playerId);
         rooms.set(code, r);
