@@ -3203,7 +3203,9 @@ button {
     padding: 0.2rem;
   }
   .table {
-    padding: 0.15rem max(0.4rem, env(safe-area-inset-left)) 0.15rem max(0.4rem, env(safe-area-inset-right));
+    /* The felt runs into the space kept for the camera cutout (it's only felt there); the player
+       plates stay clear of it (below). */
+    padding: 0.15rem 0.4rem;
     gap: 0.15rem;
   }
   .seat {
@@ -3370,7 +3372,7 @@ button {
   .game-4p .seat-left {
     justify-self: start;
     align-self: end;
-    margin: 0 0 6px 6px;
+    margin: 0 0 6px max(6px, env(safe-area-inset-left));
   }
   /* Between rounds the bar for stepping back through the round reaches into the board's bottom
      edge: the left player moves up out of its way. */
@@ -3380,7 +3382,7 @@ button {
   .game-4p .seat-right {
     justify-self: end;
     align-self: start;
-    margin: 6px 6px 0 0;
+    margin: 6px max(6px, env(safe-area-inset-right)) 0 0;
   }
   .board-wrap {
     --rim: 0px;
