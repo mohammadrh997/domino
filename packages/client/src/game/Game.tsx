@@ -19,6 +19,7 @@ import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
 import { HostMenu } from './HostMenu';
+import { useLite } from '../lite';
 import { SeatMic, VoiceButtons } from './VoiceButtons';
 
 /** A tile being dragged. Where the finger is lives in a ref, so moving doesn't redraw the screen. */
@@ -226,6 +227,7 @@ export function Game({ c }: { c: GameController }) {
     return () => cancelAnimationFrame(id);
   }, [settling]);
   const [muted, setMuted] = useMuted();
+  const [lite, setLite] = useLite();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [snap, setSnap] = useState<SnapBack | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -652,6 +654,15 @@ export function Game({ c }: { c: GameController }) {
             title={muted ? 'Sound off' : 'Sound on'}
           >
             {muted ? <SpeakerOff /> : <SpeakerOn />}
+          </button>
+          <button
+            className={`icon-btn lite-btn ${lite ? 'lite-on' : ''}`}
+            onClick={() => setLite(!lite)}
+            aria-label={lite ? 'Turn light mode off' : 'Turn light mode on'}
+            aria-pressed={lite}
+            title={lite ? 'Light mode on' : 'Light mode off'}
+          >
+            <span aria-hidden>⚡</span>
           </button>
         </div>
       </header>

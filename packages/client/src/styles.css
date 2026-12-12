@@ -3407,6 +3407,59 @@ button {
   }
 }
 
+/* ---------- Light mode: no soft shadows, blur or textures, to find what slows phones down ---------- */
+
+html.lite {
+  --grain: none;
+  --walnut-grain: none;
+  --felt-weave: none;
+}
+/* Every filter in the game is a soft shadow or a blur: all of them go. */
+html.lite *,
+html.lite *::before,
+html.lite *::after {
+  filter: none !important;
+  backdrop-filter: none !important;
+}
+html.lite .seat-top,
+html.lite .seat-left,
+html.lite .seat-right {
+  background-color: rgba(12, 28, 20, 0.8);
+}
+.lite-btn {
+  font-size: 0.95rem;
+  line-height: 1;
+  opacity: 0.45;
+}
+.lite-btn.lite-on {
+  opacity: 1;
+}
+/* A third button in the top bar: on a phone the buttons sit closer so the scores keep their room. */
+@media (max-width: 560px) {
+  .round-label {
+    gap: 0;
+  }
+  .round-label .icon-btn {
+    width: 30px;
+    margin-left: 0;
+  }
+  .score {
+    gap: 0.3rem;
+    padding: 0.15rem 0.35rem;
+  }
+  .topbar {
+    gap: 0.2rem;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+  }
+  .round-label .room-chip {
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    padding: 0.05rem 0.25rem;
+    margin-right: 0.1rem;
+  }
+}
+
 /* ---------- Host menu: mute someone, or take them out of the room ---------- */
 
 .host-menu {
