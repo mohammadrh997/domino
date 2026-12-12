@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { End, PlacedTile } from '@domino/engine';
-import { boundsOf, layoutLine, overlaps, rectOf, type Rect, type TilePosition } from './layout';
+import { boundsOf, layoutLine, openerShift, overlaps, rectOf, type Rect, type TilePosition } from './layout';
 import { TileFace } from './TileFace';
 
 export interface Ghost {
@@ -103,6 +103,11 @@ function transformOf(p: TilePosition) {
   return `translate(${p.cx} ${p.cy}) rotate(${p.rotate})`;
 }
 
+/** The same, as a style: a tile whose place changes (the line shifting over) glides there. */
+function placeStyle(p: TilePosition): CSSProperties {
+  return { transform: `translate(${p.cx}px, ${p.cy}px) rotate(${p.rotate}deg)` };
+}
+
 /** Where on screen a player sits, as a direction in board units. Play passes to the right. */
 function seatDirection(player: number, me: number, players: number): [number, number] {
   const rel = (player - me + players) % players;
@@ -157,7 +162,8 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
       ghosts.map((g) => {
         const extended = g.end === 'right' ? [...line, g.placed] : [g.placed, ...line];
         const index = g.end === 'right' ? line.length : 0;
-        const pos = layoutLine(extended, halfWidth).find((p) => p.index === index)!;
+        // Where the line is now: if this tile shifts the line over, it shifts along with it.
+        const pos = layoutLine(extended, halfWidth, openerShift(line, halfWidth)).find((p) => p.index === index)!;
         return { end: g.end, pos };
       }),
     [ghosts, line, halfWidth],
@@ -170,8 +176,20 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
   const opener = line.find((t) => t.order === 0);
   const round = opener ? `${opener.tile[0]}|${opener.tile[1]}` : '';
   const reach = useRef({ x: 0, y: 0, round, halfWidth, box: { x0: 0, y0: 0, x1: 0, y1: 0 } });
-  const b = boundsOf([...positions, ...ghostPositions.map((g) => g.pos)]);
   const prev = reach.current;
+  // Where the view is centred and how wide it is (worked out below; empty before the first time).
+  const placed = useRef({ x: 0, y: 0, w: 0 });
+  // Only the tiles on the table move the view, not the spots a tile could go: those come and go
+  // as you hover or pick a tile, and the table shouldn't shift for a tile that isn't played yet.
+  // Unless a spot would be off the board: then the view makes room for it.
+  const shownSoFar = placed.current;
+  const ghostOff = ghostPositions.some(({ pos }) => {
+    const r = rectOf(pos);
+    const vw = shownSoFar.w;
+    const vh = vw / aspect;
+    return r.x0 < shownSoFar.x - vw / 2 || r.x1 > shownSoFar.x + vw / 2 || r.y0 < shownSoFar.y - vh / 2 || r.y1 > shownSoFar.y + vh / 2;
+  });
+  const b = boundsOf(ghostOff ? [...positions, ...ghostPositions.map((g) => g.pos)] : positions);
   // A new round (another first tile, or none yet) or a new screen size starts over. Stepping back
   // through a finished round keeps the zoom.
   const fresh = round !== prev.round || !round || halfWidth !== prev.halfWidth;
@@ -201,7 +219,6 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
   // come too close to the edge, or the view zooms out anyway. The zoom always covers the reach
   // either way from the first tile, so the tiles always fit around their own middle.
   const middle = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
-  const placed = useRef({ ...middle, w: target });
   {
     const was = placed.current;
     const vw = target;
@@ -384,7 +401,7 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
             // was already there, and only its ring and name tag say it's now the last one.
             const slide = isNew && !(seen.back && seen.sig === sig);
             return (
-              <g key={keyOf(t)} transform={transformOf(p)} ref={isNew ? lastRef : undefined}>
+              <g key={keyOf(t)} className="tile-place" style={placeStyle(p)} ref={isNew ? lastRef : undefined}>
                 <g className={`tile-shake ${isNew ? 'tile-shake-hit' : ''}`}>
                   <g className={slide ? 'tile-new' : undefined} style={slide ? slideFrom(t, p) : undefined}>
                     <TileFace top={p.top} bottom={p.bottom} />

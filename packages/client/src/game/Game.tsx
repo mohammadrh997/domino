@@ -186,13 +186,13 @@ export function Game({ c }: { c: GameController }) {
   const myTurn = !watching && view.phase === 'playing' && view.current === me;
   const turnKey = `${view.round}:${view.line.length}:${view.current}:${view.phase}`;
 
-  // A tile slammed down: the table shakes and the tiles rattle. By anyone (a fast flick onto the
-  // board), and on its own for the big moments: the tile that ends the round.
+  // A tile slammed down: the tiles around it rattle. Only when a player does it (a fast flick onto
+  // the board), never on its own.
   const [shake, setShake] = useState<{ id: number; power: number } | null>(null);
   const lastSlam = useRef(0);
   function slamTable(power = 1) {
     const now = Date.now();
-    if (now - lastSlam.current < 400) return; // the same slam seen twice (your flick, and the round ending)
+    if (now - lastSlam.current < 400) return; // the same slam seen twice
     lastSlam.current = now;
     setShake((s) => ({ id: (s?.id ?? 0) + 1, power }));
     setTimeout(() => sfx.slam(), SLAM_LAND_MS);
@@ -201,14 +201,6 @@ export function Game({ c }: { c: GameController }) {
     if (c.slam) slamTable(c.slam.power);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.slam?.id]);
-  const lastLine = useRef({ round: view.round, length: view.line.length, phase: view.phase });
-  useEffect(() => {
-    const was = lastLine.current;
-    lastLine.current = { round: view.round, length: view.line.length, phase: view.phase };
-    const endedOnATile = was.round === view.round && was.phase === 'playing' && view.phase !== 'playing' && view.line.length > was.length;
-    if (endedOnATile && !replayed) slamTable();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.round, view.line.length, view.phase]);
 
   const [drag, setDrag] = useState<Drag | null>(null);
   /** Where the dragged tile has been lately: to tell a flick down (a slam) from a gentle drop. */

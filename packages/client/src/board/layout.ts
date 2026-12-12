@@ -29,13 +29,49 @@ export function rectOf(p: TilePosition): Rect {
 
 const isDouble = (t: PlacedTile) => t.left === t.right;
 
+/** Room (in units: one tile lying flat) left for the short side when the line shifts over. */
+const SHIFT_ROOM = 2;
+
 /**
- * Lay the line out as a snake. The opening tile sits in the centre; the right arm runs right
- * and turns downward at the edge, the left arm runs left and turns upward.
+ * How far the opening tile sits from the centre of the rows. It starts in the middle; when one
+ * side of the line is about to reach the edge while the other side is short, the line shifts over
+ * once, towards the empty side, so the long side can keep going straight across the board. The
+ * short side keeps room for one more tile before it turns. Worked out from the order the tiles
+ * were played in, so it never changes again that round.
+ */
+export function openerShift(line: readonly PlacedTile[], halfWidth: number): number {
+  if (line.length === 0) return 0;
+  const byOrder = [...line].sort((a, b) => a.order - b.order);
+  const opener = byOrder[0]!;
+  const openerIndex = line.indexOf(opener);
+  const openerHalf = isDouble(opener) ? 0.5 : 1;
+  // How far each side reaches from the opener's centre, along the first row.
+  let reachLeft = openerHalf;
+  let reachRight = openerHalf;
+  for (const t of byOrder.slice(1)) {
+    const length = isDouble(t) ? 1 : 2;
+    if (line.indexOf(t) > openerIndex) reachRight += length;
+    else reachLeft += length;
+    // About to reach the edge (the next tile could turn): shift now, while it's still straight.
+    if (reachRight > halfWidth - 2) return Math.min(0, -halfWidth + SHIFT_ROOM + reachLeft);
+    if (reachLeft > halfWidth - 2) return Math.max(0, halfWidth - SHIFT_ROOM - reachRight);
+  }
+  return 0;
+}
+
+/**
+ * Lay the line out as a snake. The opening tile sits in the centre (or shifted over, see
+ * `openerShift`); the right arm runs right and turns downward at the edge, the left arm runs left
+ * and turns upward.
  *
  * @param halfWidth how far (in units) a row may reach from the centre before turning.
+ * @param shift where the opening tile sits; by default worked out from the line itself.
  */
-export function layoutLine(line: readonly PlacedTile[], halfWidth: number): TilePosition[] {
+export function layoutLine(
+  line: readonly PlacedTile[],
+  halfWidth: number,
+  shift = openerShift(line, halfWidth),
+): TilePosition[] {
   if (line.length === 0) return [];
   const openerIndex = line.reduce((best, t, i) => (t.order < line[best]!.order ? i : best), 0);
   const opener = line[openerIndex]!;
@@ -43,9 +79,9 @@ export function layoutLine(line: readonly PlacedTile[], halfWidth: number): Tile
 
   // Opening tile.
   if (isDouble(opener)) {
-    out.push({ index: openerIndex, cx: 0, cy: 0, rotate: 0, top: opener.left, bottom: opener.right });
+    out.push({ index: openerIndex, cx: shift, cy: 0, rotate: 0, top: opener.left, bottom: opener.right });
   } else {
-    out.push({ index: openerIndex, cx: 0, cy: 0, rotate: -90, top: opener.left, bottom: opener.right });
+    out.push({ index: openerIndex, cx: shift, cy: 0, rotate: -90, top: opener.left, bottom: opener.right });
   }
   const openerHalf = isDouble(opener) ? 0.5 : 1;
 
@@ -62,8 +98,8 @@ export function layoutLine(line: readonly PlacedTile[], halfWidth: number): Tile
     .map((t, k) => ({ t, index: k, near: t.right, far: t.left }))
     .reverse();
 
-  out.push(...layoutArm(right, openerHalf, 1, halfWidth));
-  out.push(...layoutArm(left, -openerHalf, -1, halfWidth));
+  out.push(...layoutArm(right, shift + openerHalf, 1, halfWidth));
+  out.push(...layoutArm(left, shift - openerHalf, -1, halfWidth));
   return out;
 }
 

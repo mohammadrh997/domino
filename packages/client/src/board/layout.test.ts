@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, botAction, mulberry32, newGame, type GameState } from '@domino/engine';
-import { layoutLine, overlaps, rectOf, type TilePosition } from './layout';
+import { layoutLine, openerShift, overlaps, rectOf, type TilePosition } from './layout';
 
 /** Play bot rounds and collect every line seen along the way. */
 function lines(seeds: number, mode: 'draw2' | 'block4') {
@@ -116,5 +116,33 @@ describe('board layout', () => {
         expect([p.top, p.bottom].sort()).toEqual([t.left, t.right].sort());
       }
     }
+  });
+});
+
+describe('the line shifting over', () => {
+  // A chain played only on the right of the opener: 6|6, 6|5, 5|4, 4|3, 3|2, 2|1, 1|0.
+  const tiles: [number, number][] = [[6, 6], [6, 5], [5, 4], [4, 3], [3, 2], [2, 1], [1, 0]];
+  const oneSided = tiles.map(([a, b], i) => ({ tile: [a, b] as const, left: a, right: b, player: 0, order: i }));
+
+  it('stays in the middle while the line is short', () => {
+    expect(openerShift(oneSided.slice(0, 3) as never, 8)).toBe(0);
+  });
+
+  it('shifts towards the empty side before the long side would turn, and keeps going straight', () => {
+    const line = oneSided as never;
+    expect(openerShift(line, 8)).toBeLessThan(0);
+    const pos = layoutLine(line, 8);
+    // All seven still on the first row: no turn.
+    expect(pos.every((p) => p.cy === 0)).toBe(true);
+    // And they still fit inside the row.
+    const r = pos.map(rectOf);
+    expect(Math.min(...r.map((x) => x.x0))).toBeGreaterThanOrEqual(-8);
+    expect(Math.max(...r.map((x) => x.x1))).toBeLessThanOrEqual(8);
+  });
+
+  it('never moves again once it has shifted', () => {
+    const at = openerShift(oneSided.slice(0, 6) as never, 8);
+    expect(at).toBeLessThan(0);
+    expect(openerShift(oneSided as never, 8)).toBe(at);
   });
 });
