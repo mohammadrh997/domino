@@ -3156,17 +3156,29 @@ button {
   .board {
     top: var(--top-seat-room, 62px);
   }
-  /* Staggered, so the two don't hold up the same stretch of the line: the right player sits a bit
-     higher, the left player a bit lower. */
+  /* Halfway down each side, close to the edge. */
   .game-4p .seat-left {
     justify-self: start;
-    align-self: end;
-    margin: 0 0 40px 10px;
+    align-self: center;
+    margin-left: 3px;
   }
   .game-4p .seat-right {
     justify-self: end;
-    align-self: start;
-    margin: 80px 10px 0 0;
+    align-self: center;
+    margin-right: 3px;
+  }
+  /* Every player's plate the same size, whatever the name: the name box has one width for all. */
+  .seat-top .seat-label,
+  .seat-left .seat-label,
+  .seat-right .seat-label {
+    box-sizing: border-box;
+    width: 62px;
+    align-items: center;
+  }
+  .seat-top .seat-name,
+  .seat-left .seat-name,
+  .seat-right .seat-name {
+    max-width: 100%;
   }
   /* The move list would cover tiles: the newest move goes above your hand instead. */
   .log {

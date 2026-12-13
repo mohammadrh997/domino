@@ -265,7 +265,8 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
   }, [aim, shape]);
 
   // On the render where the shape changes, use the new view straight away (no frame of the old one).
-  const { w, x: cx, y: cy } = lastShape.current !== shape ? aim : shownView;
+  const shapeChanged = lastShape.current !== shape;
+  const { w, x: cx, y: cy } = shapeChanged ? aim : shownView;
   const h = w / aspect;
   // Turned a quarter (rotate(90) takes (x, y) to (-y, x)), the box turns with it.
   const viewBox = portrait ? `${-cy - h / 2} ${cx - w / 2} ${h} ${w}` : `${cx - w / 2} ${cy - h / 2} ${w} ${h}`;
@@ -405,7 +406,7 @@ export function Board({ line, ghosts, onPickEnd, hotEnd, me, players, names, sha
             // was already there, and only its ring and name tag say it's now the last one.
             const slide = isNew && !(seen.back && seen.sig === sig);
             return (
-              <g key={keyOf(t)} className="tile-place" style={placeStyle(p)} ref={isNew ? lastRef : undefined}>
+              <g key={keyOf(t)} className={shapeChanged ? undefined : 'tile-place'} style={placeStyle(p)} ref={isNew ? lastRef : undefined}>
                 <g className={`tile-shake ${isNew ? 'tile-shake-hit' : ''}`}>
                   <g className={slide ? 'tile-new' : undefined} style={slide ? slideFrom(t, p) : undefined}>
                     <TileFace top={p.top} bottom={p.bottom} />
