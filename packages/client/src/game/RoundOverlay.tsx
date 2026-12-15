@@ -89,6 +89,19 @@ export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardPro
             Next round
           </button>
         )}
+        {/* Watching: between rounds (or games) take a bot's seat, ready for the next one. */}
+        {watching && c.onTakeSeat && c.bots.some(Boolean) && (
+          <div className="round-card-seats">
+            {c.bots.map(
+              (isBot, seat) =>
+                isBot && (
+                  <button key={seat} className="btn btn-small" onClick={() => c.onTakeSeat!(seat)}>
+                    Take {names[seat]}'s seat
+                  </button>
+                ),
+            )}
+          </div>
+        )}
         {gameOver && (
           <button className="link-btn" onClick={c.onQuit}>
             {c.roomCode ? 'Leave room' : 'Menu'}

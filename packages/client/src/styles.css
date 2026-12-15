@@ -3528,6 +3528,15 @@ html.lite .seat-right {
   font-size: 0.75rem;
 }
 
+/* Watching between rounds: take a bot's seat. */
+.round-card-seats {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
 /* ---------- Watching someone's tiles ---------- */
 
 /* A watcher asks: above your hand, on the left, clear of the voice and emoji buttons on the right. */

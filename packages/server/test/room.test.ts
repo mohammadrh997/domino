@@ -437,6 +437,29 @@ describe('playing', () => {
     expect(room.game!.round).toBe(2);
   });
 
+  it("between rounds a watcher can take a bot's seat, and the next round waits for them too", () => {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    for (let i = 0; i < 500 && room.game!.phase === 'playing'; i++) {
+      const cur = room.game!.current;
+      if (cur === 0) humanMove(room, 'host-id-1');
+      else if (cur === 1) humanMove(room, 'friend-id-1');
+      else vi.advanceTimersByTime(timing.botPlayMs);
+    }
+    expect(room.game!.phase).not.toBe('playing');
+    room.join('watcher-id-1', 'Wes');
+    room.markReady('host-id-1');
+    room.moveSeat('watcher-id-1', 2);
+    room.markReady('friend-id-1');
+    expect(room.seats[2]).toMatchObject({ kind: 'human', name: 'Wes' });
+    expect(room.viewFor('watcher-id-1').game!.spectating).toBe(false);
+    // Everyone else is ready: it waits for Wes.
+    expect(room.game!.phase).not.toBe('playing');
+    room.markReady('watcher-id-1');
+    expect(room.game!.phase).toBe('playing');
+  });
+
   it('bots get different names from the list', () => {
     const { room } = makeRoom();
     room.start('host-id-1');
