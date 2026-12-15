@@ -92,6 +92,15 @@ export function OnlineGame({
     voice: voiceUi(voice, view),
     watchers: view.watchers.map((w) => ({ slot: w.slot, name: w.name, isYou: w.isYou })),
     host: view.isHost ? hostControls(room, view, onError) : undefined,
+    peek: {
+      mine: view.peek,
+      ask: view.watching ? (seat) => void room.peekAsk(seat).then((r) => !r.ok && onError(r.error)) : undefined,
+      stopMine: view.watching ? () => void room.peekStop() : undefined,
+      requests: view.peekRequests ?? [],
+      watchers: view.peekers ?? [],
+      answer: (slot, allow) => void room.peekAnswer(slot, allow),
+      stop: (slot) => void room.peekStop(slot),
+    },
     replay: {
       step: replayStep,
       onStep: view.isHost

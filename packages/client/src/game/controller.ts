@@ -30,6 +30,23 @@ export interface VoiceUi {
   toggleSilence(seat: number): void;
 }
 
+/** Watching someone's tiles (online only). */
+export interface PeekUi {
+  /** Watching: whose tiles you see, or asked to see. */
+  mine: { seat: number; asking: boolean } | null;
+  /** Watching: ask the player in `seat` (a bot's you see straight away). */
+  ask?: (seat: number) => void;
+  /** Watching: stop seeing their tiles. */
+  stopMine?: () => void;
+  /** Playing: watchers asking to see your tiles. */
+  requests: { slot: number; name: string }[];
+  /** Playing: watchers who see your tiles. */
+  watchers: { slot: number; name: string }[];
+  answer(slot: number, allow: boolean): void;
+  /** Playing: stop the watcher in `slot` seeing your tiles. */
+  stop(slot: number): void;
+}
+
 /**
  * Everything the game screen needs, whether the game runs here (vs bots)
  * or on the server (with friends).
@@ -82,6 +99,8 @@ export interface GameController {
   onTakeSeat?: (seat: number) => void;
   /** You're playing online: get up and watch; a bot plays your tiles (and anyone watching can take over). */
   onWatch?: () => void;
+  /** Watching someone's tiles, or letting someone watch yours (online). */
+  peek?: PeekUi;
   /** You're the host of an online room: mute or remove people. */
   host?: HostControls;
   /**

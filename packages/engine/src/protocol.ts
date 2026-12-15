@@ -82,6 +82,24 @@ export interface WatcherView {
   hostMuted: boolean;
 }
 
+/** How long a player has to answer a watcher who asked to see their tiles. */
+export const PEEK_ASK_MS = 15_000;
+
+/** A watcher seeing a player's tiles (or asking to). */
+export interface PeekView {
+  /** The seat they're watching (or asked to watch). */
+  seat: number;
+  /** Still waiting for that player's answer. */
+  asking: boolean;
+}
+
+/** A watcher asking to see your tiles, or one you let see them. */
+export interface PeekerView {
+  /** Their watcher slot. */
+  slot: number;
+  name: string;
+}
+
 export interface LogLine {
   id: number;
   text: string;
@@ -101,10 +119,19 @@ export interface RoomView {
   you: number | null;
   /** You're watching instead of playing. */
   watching: boolean;
+  /** Watching: whose tiles you see, or asked to see. */
+  peek: PeekView | null;
+  /** Playing: watchers asking to see your tiles. Only you see these. */
+  peekRequests: PeekerView[];
+  /** Playing: watchers who see your tiles. Only you see these. */
+  peekers: PeekerView[];
   watchers: WatcherView[];
   isHost: boolean;
   seats: SeatView[];
-  /** Your view of the game, while one is running (a watcher's view if you're watching). */
+  /**
+   * Your view of the game, while one is running (a watcher's view if you're watching: from the
+   * side of the player whose tiles you see, if one lets you).
+   */
   game: PlayerView | null;
   /** Milliseconds left on the current turn's clock, if there is one. */
   turnRemainingMs: number | null;
@@ -177,6 +204,12 @@ export interface ClientToServer {
   'game:ready': () => void;
   'game:again': (ack: (r: Ack) => void) => void;
   'game:react': (p: { text: string }) => void;
+  /** Watcher: ask the player in `seat` to let you see their tiles (a bot's: straight away). */
+  'peek:ask': (p: { seat: number }, ack: (r: Ack) => void) => void;
+  /** Player: answer the watcher in `slot` who asked to see your tiles. */
+  'peek:answer': (p: { slot: number; allow: boolean }, ack: (r: Ack) => void) => void;
+  /** Player: stop the watcher in `slot` seeing your tiles. Watcher (no slot): stop watching them. */
+  'peek:stop': (p: { slot?: number }, ack: (r: Ack) => void) => void;
   /** Join or leave voice chat, or mute yourself. */
   'voice:set': (p: { on: boolean; muted: boolean }) => void;
   /** For the player in seat (or watcher slot) `to`, in their voice session `session`. */

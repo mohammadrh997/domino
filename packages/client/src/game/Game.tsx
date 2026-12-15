@@ -19,6 +19,7 @@ import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
 import { HostMenu } from './HostMenu';
+import { PeekAsk, PeekEye, PeekMenu, PeekStatus } from './Peek';
 import { useLite } from '../lite';
 import { SeatMic, VoiceButtons } from './VoiceButtons';
 
@@ -683,6 +684,11 @@ export function Game({ c }: { c: GameController }) {
             hostMenu={
               c.host && !c.bots[player] ? <HostMenu host={c.host} slot={player} name={names[player]!} /> : null
             }
+            peekMenu={
+              c.peek?.ask && c.peek.mine?.seat !== player ? (
+                <PeekMenu name={names[player]!} bot={c.bots[player]!} onAsk={() => c.peek!.ask!(player)} />
+              ) : null
+            }
           />
         ))}
 
@@ -756,6 +762,8 @@ export function Game({ c }: { c: GameController }) {
           </span>
         )}
         {c.voice && <VoiceButtons v={c.voice} className="voice-btns-game" />}
+        {/* A watcher asking to see your tiles: just above your hand, clear of the buttons there. */}
+        {!watching && c.peek && <PeekAsk peek={c.peek} />}
         <button
           className={`react-btn ${paletteOpen ? 'open' : ''}`}
           onClick={() => setPaletteOpen((o) => !o)}
@@ -823,6 +831,7 @@ export function Game({ c }: { c: GameController }) {
             <span>
               <EyeIcon /> You're watching
             </span>
+            {c.peek && <PeekStatus peek={c.peek} names={names} />}
             {c.onTakeSeat &&
               !roundOver &&
               c.bots.map(
@@ -847,10 +856,14 @@ export function Game({ c }: { c: GameController }) {
             {names[me]}
             {watching && c.bots[me] && <span className="tag tag-dim">bot</span>}
             {watching && c.host && !c.bots[me] && <HostMenu host={c.host} slot={me} name={names[me]!} />}
+            {watching && c.peek?.ask && c.peek.mine?.seat !== me && (
+              <PeekMenu name={names[me]!} bot={c.bots[me]!} onAsk={() => c.peek!.ask!(me)} />
+            )}
             {myTurn && <span className="turn-dot" />}
           </span>
           <span className="status">{status}</span>
           <span className="me-actions">
+            {!watching && c.peek && <PeekEye peek={c.peek} />}
             {myTurn && view.canDraw && (
               <button className="btn btn-primary" onClick={() => c.act({ type: 'draw', player: me })}>
                 Draw
@@ -871,6 +884,7 @@ export function Game({ c }: { c: GameController }) {
         <div className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
           {watching &&
             !roundOver &&
+            hand.length === 0 &&
             Array.from({ length: view.handCounts[me] ?? 0 }, (_, i) => (
               <span key={i} className="hand-tile hand-back" aria-hidden>
                 <svg viewBox="-0.52 -1.02 1.04 2.04">
@@ -1022,6 +1036,7 @@ function Seat({
   onToggleVoice,
   clock,
   hostMenu,
+  peekMenu,
 }: {
   pos: SeatPos;
   name: string;
@@ -1041,6 +1056,8 @@ function Seat({
   clock: { key: string; totalMs: number; remainingMs: number } | null;
   /** The host's ⋯ menu for this player. */
   hostMenu: ReactNode;
+  /** Watching: the eye to ask to see this player's tiles. */
+  peekMenu: ReactNode;
 }) {
   const side = pos !== 'top';
   return (
@@ -1071,6 +1088,7 @@ function Seat({
         <span className="seat-name">{name}</span>
         {voice && <SeatMic voice={voice} name={name} onToggle={onToggleVoice} />}
         {hostMenu}
+        {peekMenu}
         {bot && <span className="tag tag-dim">bot</span>}
         {/* Hangs under the plate instead of widening it: a long name going offline mustn't push the board. */}
         {offline && <span className="tag tag-dim tag-offline">offline</span>}

@@ -11,6 +11,8 @@ import {
   newGame,
   REMOVED_ERROR,
   pickBotNames,
+  PEEK_ASK_MS,
+  peekView,
   playerView,
   resolveTimeout,
   spectatorView,
@@ -48,6 +50,10 @@ export interface RoomTiming {
    * starts (mid-game a bot takes their seat after a few missed turns, then this applies).
    */
   goneAfterMs?: number;
+  /** How long a player has to answer a watcher asking to see their tiles (then it's a no). */
+  peekAskMs?: number;
+  /** After a no (or being stopped), how long before a watcher may ask that player again. */
+  peekAgainMs?: number;
 }
 
 export const DEFAULT_TIMING: RoomTiming = {
@@ -77,6 +83,11 @@ interface Watcher {
   /** Fixed while they watch: WATCHER_SLOT_BASE and up. */
   slot: number;
   voice?: SeatVoice | null;
+  /**
+   * Whose tiles they see (granted), or asked to see. Tied to the player, not just the seat: if
+   * that player leaves the seat it ends. A bot's (ownerId null) lasts while a bot is there.
+   */
+  peek?: { seat: number; ownerId: string | null; granted: boolean } | null;
 }
 
 /** Voice sessions are numbered across all rooms; only "is it the same one" matters. */
@@ -129,6 +140,10 @@ export class Room {
   private hostMuted = new Set<string>();
   /** Players the host removed: their page doesn't put them back in on its own. */
   private removed = new Set<string>();
+  /** A watcher's unanswered request to see someone's tiles, running out (by watcher). */
+  private peekTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** After a no: when that watcher may ask that player again (key: watcher, then player or bot seat). */
+  private peekAgainAt = new Map<string, number>();
   /** What the bots say at this table, now and then. */
   private banter: BotBanter;
   private sayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -479,6 +494,106 @@ export class Room {
   }
 
   // -------------------------------------------------------------------------
+  // Watching someone's tiles: a watcher asks, the player says yes or no, and can stop it any time
+  // -------------------------------------------------------------------------
+
+  /** Watcher: ask the player in `seat` to let you see their tiles. A bot's you see straight away. */
+  askPeek(watcherId: string, seat: number): void {
+    const w = this.watcherOf(watcherId);
+    if (!w) throw new RoomError('Only watchers can do that');
+    if (!this.game) throw new RoomError("The game hasn't started");
+    const s = Number.isInteger(seat) ? this.seats[seat] : undefined;
+    if (!s || s.kind === 'empty') throw new RoomError('Nobody is there');
+    const ownerId = s.kind === 'human' ? s.playerId! : null;
+    if (w.peek && w.peek.seat === seat && w.peek.ownerId === ownerId) return; // already asked, or watching
+    if (Date.now() < (this.peekAgainAt.get(this.peekKey(w, seat, ownerId)) ?? 0)) {
+      throw new RoomError(`${s.name} said no. Ask again in a little while`);
+    }
+    this.endPeek(w);
+    w.peek = { seat, ownerId, granted: ownerId === null };
+    if (ownerId !== null) {
+      const t = setTimeout(
+        () =>
+          this.safely(() => {
+            this.peekTimers.delete(watcherId);
+            if (!this.watchers.includes(w) || !w.peek || w.peek.granted || w.peek.ownerId !== ownerId) return;
+            this.declinePeek(w); // no answer: a no
+            this.changed();
+          }),
+        this.timing.peekAskMs ?? PEEK_ASK_MS,
+      );
+      t.unref?.();
+      this.peekTimers.set(watcherId, t);
+    }
+    this.changed();
+  }
+
+  /** Player: answer the watcher in `slot` who asked to see your tiles. */
+  answerPeek(playerId: string, slot: number, allow: boolean): void {
+    if (this.seatOf(playerId) === null) throw new RoomError("You're not playing");
+    const w = this.watchers.find((x) => x.slot === slot && x.peek && !x.peek.granted && x.peek.ownerId === playerId);
+    if (!w) return; // they gave up, or it ran out
+    this.clearPeekTimer(w);
+    if (allow) w.peek!.granted = true;
+    else this.declinePeek(w);
+    this.changed();
+  }
+
+  /** Player: stop the watcher in `slot` seeing your tiles. Watcher: stop watching someone's. */
+  stopPeek(playerId: string, slot?: number): void {
+    const self = this.watcherOf(playerId);
+    if (self) {
+      this.endPeek(self);
+      this.changed();
+      return;
+    }
+    if (this.seatOf(playerId) === null) throw new RoomError('You are not in this room');
+    const w = this.watchers.find((x) => x.slot === slot && x.peek?.ownerId === playerId);
+    if (!w) return;
+    this.declinePeek(w); // and they can't ask again straight away
+    this.changed();
+  }
+
+  private peekKey(w: Watcher, seat: number, ownerId: string | null): string {
+    return `${w.playerId}:${ownerId ?? `bot${seat}`}`;
+  }
+
+  private declinePeek(w: Watcher): void {
+    if (w.peek) this.peekAgainAt.set(this.peekKey(w, w.peek.seat, w.peek.ownerId), Date.now() + (this.timing.peekAgainMs ?? 20_000));
+    this.endPeek(w);
+  }
+
+  private endPeek(w: Watcher): void {
+    this.clearPeekTimer(w);
+    w.peek = null;
+  }
+
+  private clearPeekTimer(w: Watcher): void {
+    const t = this.peekTimers.get(w.playerId);
+    if (t) clearTimeout(t);
+    this.peekTimers.delete(w.playerId);
+  }
+
+  /**
+   * Ends what no longer holds: the player left that seat (a bot took it, someone else sat down),
+   * or the watcher sat down or left. Run on every change.
+   */
+  private tidyPeeks(): void {
+    for (const w of this.watchers) {
+      if (!w.peek) continue;
+      const s = this.seats[w.peek.seat];
+      const holds = w.peek.ownerId ? s?.kind === 'human' && s.playerId === w.peek.ownerId : s?.kind === 'bot';
+      if (!holds || (!w.peek.granted && !this.game)) this.endPeek(w);
+    }
+    for (const [id, t] of this.peekTimers) {
+      if (!this.watcherOf(id)?.peek) {
+        clearTimeout(t);
+        this.peekTimers.delete(id);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Voice chat (the server only keeps who's in it; voice goes between the players)
   // -------------------------------------------------------------------------
 
@@ -804,6 +919,8 @@ export class Room {
     this.hostTimer = this.sayTimer = null;
     for (const t of this.goneTimers.values()) clearTimeout(t);
     this.goneTimers.clear();
+    for (const t of this.peekTimers.values()) clearTimeout(t);
+    this.peekTimers.clear();
   }
 
   // -------------------------------------------------------------------------
@@ -829,8 +946,16 @@ export class Room {
 
   viewFor(playerId: string): RoomView {
     const you = this.seatOf(playerId);
-    const watching = you === null && this.watcherOf(playerId) !== null;
+    const watcher = you === null ? this.watcherOf(playerId) : null;
+    const watching = watcher !== null;
     const g = this.game;
+    const asked = (granted: boolean) =>
+      you === null
+        ? []
+        : this.watchers
+            .filter((w) => w.peek && w.peek.ownerId === playerId && w.peek.granted === granted)
+            .map((w) => ({ slot: w.slot, name: w.name }));
+    const peekSeat = watcher?.peek?.granted ? watcher.peek.seat : null;
     return {
       code: this.code,
       mode: this.mode,
@@ -840,6 +965,9 @@ export class Room {
       phase: g ? 'game' : 'lobby',
       you,
       watching,
+      peek: watcher?.peek ? { seat: watcher.peek.seat, asking: !watcher.peek.granted } : null,
+      peekRequests: asked(false),
+      peekers: asked(true),
       isHost: this.hostId === playerId,
       seats: this.seats.map((s, i) => ({
         seat: i,
@@ -860,8 +988,17 @@ export class Room {
         voice: w.voice ?? null,
         hostMuted: this.hostMuted.has(w.playerId),
       })),
-      // Only your own hand goes out: playerView hides everyone else's. Watchers see no hands.
-      game: !g ? null : you !== null ? playerView(g, you) : watching ? spectatorView(g) : null,
+      // Only your own hand goes out: playerView hides everyone else's. Watchers see no hands, but
+      // the one player who let them see theirs.
+      game: !g
+        ? null
+        : you !== null
+          ? playerView(g, you)
+          : peekSeat !== null
+            ? peekView(g, peekSeat)
+            : watching
+              ? spectatorView(g)
+              : null,
       turnRemainingMs: this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       turnTotalMs: this.turnDeadline ? this.turnTotal : null,
       ready: [...this.ready],
@@ -881,6 +1018,7 @@ export class Room {
 
   private changed(): void {
     this.lastActivity = Date.now();
+    this.tidyPeeks();
     this.watchHost();
     if (!this.disposed) this.onChange(this);
   }

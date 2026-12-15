@@ -221,6 +221,11 @@ export function startServer(opts: ServerOptions = {}) {
         return {};
       }),
     );
+    socket.on('peek:ask', (p, ack) => handle(ack, () => (room().askPeek(playerId, Number(p?.seat)), {})));
+    socket.on('peek:answer', (p, ack) => handle(ack, () => (room().answerPeek(playerId, Number(p?.slot), p?.allow === true), {})));
+    socket.on('peek:stop', (p, ack) =>
+      handle(ack, () => (room().stopPeek(playerId, p?.slot == null ? undefined : Number(p.slot)), {})),
+    );
     socket.on('room:mute', (p, ack) => handle(ack, () => (room().hostMute(playerId, Number(p?.slot), !!p?.muted), {})));
     socket.on('room:replay', (p, ack) =>
       handle(ack, () => (room().showReplay(playerId, p?.step == null ? null : Number(p.step)), {})),

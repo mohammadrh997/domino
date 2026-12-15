@@ -769,3 +769,94 @@ describe('bots talking', () => {
     throw new Error('never got a turn with a move to make');
   });
 });
+
+describe("watching someone's tiles", () => {
+  /** Host and Sam playing (Sam in seat 1, bots in 2 and 3), and Wes watching. */
+  function table() {
+    const { room } = makeRoom();
+    room.join('friend-id-1', 'Sam');
+    room.start('host-id-1');
+    room.join('watcher-id-1', 'Wes');
+    return room;
+  }
+  const hand = (room: Room, seat: number) => JSON.stringify(room.game!.hands[seat]);
+
+  it('a player is asked; nothing shows until they say yes, then only their tiles', () => {
+    const room = table();
+    room.askPeek('watcher-id-1', 1);
+    expect(room.viewFor('watcher-id-1').peek).toEqual({ seat: 1, asking: true });
+    expect(JSON.stringify(room.viewFor('watcher-id-1'))).not.toContain(hand(room, 1));
+    // Only Sam is asked: the host sees nothing of it.
+    expect(room.viewFor('friend-id-1').peekRequests).toEqual([{ slot: 4, name: 'Wes' }]);
+    expect(room.viewFor('host-id-1').peekRequests).toEqual([]);
+
+    room.answerPeek('friend-id-1', 4, true);
+    const v = room.viewFor('watcher-id-1');
+    expect(v.peek).toEqual({ seat: 1, asking: false });
+    expect(v.game).toMatchObject({ spectating: true, you: 1, legalMoves: [], canDraw: false, canPass: false });
+    expect(v.game!.hand).toEqual(room.game!.hands[1]);
+    // Nobody else's tiles.
+    for (const seat of [0, 2, 3]) expect(JSON.stringify(v)).not.toContain(hand(room, seat));
+    // Only Sam sees who's watching.
+    expect(room.viewFor('friend-id-1').peekers).toEqual([{ slot: 4, name: 'Wes' }]);
+    expect(room.viewFor('host-id-1').peekers).toEqual([]);
+  });
+
+  it("a no, or no answer in time, and the watcher can't ask that player again straight away", () => {
+    const room = table();
+    room.askPeek('watcher-id-1', 1);
+    room.answerPeek('friend-id-1', 4, false);
+    expect(room.viewFor('watcher-id-1').peek).toBeNull();
+    expect(() => room.askPeek('watcher-id-1', 1)).toThrow(/said no/);
+    vi.advanceTimersByTime(20_001);
+    room.askPeek('watcher-id-1', 1);
+    // Unanswered: it runs out as a no.
+    vi.advanceTimersByTime(15_001);
+    expect(room.viewFor('watcher-id-1').peek).toBeNull();
+    expect(room.viewFor('friend-id-1').peekRequests).toEqual([]);
+    expect(() => room.askPeek('watcher-id-1', 1)).toThrow(/said no/);
+  });
+
+  it("a bot's tiles are shown straight away", () => {
+    const room = table();
+    room.askPeek('watcher-id-1', 2);
+    expect(room.viewFor('watcher-id-1').peek).toEqual({ seat: 2, asking: false });
+    expect(room.viewFor('watcher-id-1').game!.hand).toEqual(room.game!.hands[2]);
+  });
+
+  it('the player can stop it any time, and so can the watcher', () => {
+    const room = table();
+    room.askPeek('watcher-id-1', 1);
+    room.answerPeek('friend-id-1', 4, true);
+    room.stopPeek('friend-id-1', 4);
+    expect(room.viewFor('watcher-id-1').peek).toBeNull();
+    expect(JSON.stringify(room.viewFor('watcher-id-1'))).not.toContain(hand(room, 1));
+    expect(room.viewFor('friend-id-1').peekers).toEqual([]);
+    expect(() => room.askPeek('watcher-id-1', 1)).toThrow(/said no/);
+
+    room.askPeek('watcher-id-1', 2);
+    room.stopPeek('watcher-id-1');
+    expect(room.viewFor('watcher-id-1').peek).toBeNull();
+  });
+
+  it('it ends when the player gets up (a bot takes the seat) or the watcher sits down', () => {
+    const room = table();
+    room.askPeek('watcher-id-1', 1);
+    room.answerPeek('friend-id-1', 4, true);
+    room.watch('friend-id-1'); // Sam gets up: a bot plays his tiles now
+    expect(room.watcherOf('watcher-id-1')!.peek).toBeNull();
+    expect(room.viewFor('watcher-id-1').game!.hand).toEqual([]);
+
+    room.askPeek('watcher-id-1', 2);
+    room.moveSeat('watcher-id-1', 2); // takes over that bot
+    expect(room.seatOf('watcher-id-1')).toBe(2);
+    expect(room.watchers.find((w) => w.playerId === 'watcher-id-1')).toBeUndefined();
+  });
+
+  it("only watchers ask, and only about someone who's there", () => {
+    const room = table();
+    expect(() => room.askPeek('friend-id-1', 0)).toThrow(/watchers/);
+    room.watch('host-id-1'); // seat 0 is a bot now; fine to ask about
+    expect(() => room.askPeek('watcher-id-1', 9)).toThrow(/Nobody/);
+  });
+});

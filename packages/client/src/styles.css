@@ -3528,6 +3528,106 @@ html.lite .seat-right {
   font-size: 0.75rem;
 }
 
+/* ---------- Watching someone's tiles ---------- */
+
+/* A watcher asks: above your hand, on the left, clear of the voice and emoji buttons on the right. */
+.peek-ask {
+  position: absolute;
+  left: 0.6rem;
+  bottom: calc(100% + 1.8rem);
+  z-index: 8;
+  max-width: min(22rem, calc(100% - 1.2rem));
+  padding: 0.55rem 0.7rem 0.6rem;
+  border-radius: 12px;
+  background: var(--walnut-1);
+  border: 1px solid var(--brass);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  animation: panel-in 0.25s ease-out;
+}
+.peek-ask-text {
+  font-size: 0.9rem;
+  margin-bottom: 0.45rem;
+}
+.peek-ask-text b {
+  color: var(--brass-hi);
+}
+.peek-ask-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+/* Drains while they decide: no answer in time is a no. */
+.peek-ask-clock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--brass-hi);
+  transform-origin: left;
+  animation: peek-drain linear forwards;
+}
+@keyframes peek-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+/* Who's watching your tiles: only you see it. */
+.peek-eye {
+  position: relative;
+  display: inline-flex;
+}
+.peek-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 7.5rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--brass);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cream);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peek-eye-list {
+  top: auto;
+  bottom: calc(100% + 0.4rem);
+  left: auto;
+  right: 0;
+  transform: none;
+  min-width: 12rem;
+}
+.peek-eye-head {
+  padding: 0.25rem 0.6rem 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--cream-dim);
+}
+.peek-eye-list button {
+  justify-content: space-between;
+}
+.peek-eye-stop {
+  font-size: 0.8rem;
+}
+/* Watching: whose tiles you see, or the answer. */
+.peek-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--cream);
+}
+.peek-note {
+  color: var(--cream-dim);
+  font-style: italic;
+}
+.peek-menu-btn svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
 /* ---------- Host menu: mute someone, or take them out of the room ---------- */
 
 .host-menu {

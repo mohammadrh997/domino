@@ -79,6 +79,15 @@ export function spectatorView(state: GameState): PlayerView {
 }
 
 /**
+ * A watcher the player in `seat` let see their tiles: the table from that seat's side, with that
+ * player's hand face up, and nothing to play. Nobody else's tiles (until the round is over).
+ */
+export function peekView(state: GameState, seat: number): PlayerView {
+  const v = playerView(state, seat);
+  return { ...v, spectating: true, legalMoves: [], canDraw: false, canPass: false };
+}
+
+/**
  * How `view` will look once `player` plays `tile` on `end`, so the tile can move the moment it's tapped
  * while the server confirms. Round endings are left to the server. Returns null if the move doesn't fit.
  */
