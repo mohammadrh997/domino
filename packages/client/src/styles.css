@@ -2152,6 +2152,16 @@ button {
   .round-pop .replay-word {
     display: none;
   }
+  /* In voice chat there are two more buttons on that edge (mute and hang up): the step bar stops
+     short of them too, so you can always mute or unmute between rounds. */
+  .me:has(.voice-leave) .round-pop .replay-bar {
+    max-width: calc(100% - 10rem);
+  }
+  /* With no step bar under it (the end of the game), the result would come down over those
+     buttons: it stays above them instead. */
+  .round-pop:not(:has(.replay-bar)) {
+    bottom: calc(100% + 1.6rem);
+  }
 }
 /* A phone on its side has little height: one low row instead, Back/Forward on the left and the
    result beside it, dropped onto the strip above your hand (the status line's place, empty
@@ -2164,6 +2174,10 @@ button {
     justify-content: center;
     gap: 0.5rem;
     padding: 0 6.8rem 0 0.6rem;
+  }
+  /* In voice chat: clear of the mute and hang-up buttons as well. */
+  .me:has(.voice-leave) .round-pop {
+    padding-right: 8rem;
   }
   .round-pop .replay-bar {
     order: -1;
