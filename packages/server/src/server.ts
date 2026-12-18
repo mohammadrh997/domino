@@ -351,6 +351,8 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
 };
 
 function serveStatic(dir: string | undefined, url: string, res: import('node:http').ServerResponse) {

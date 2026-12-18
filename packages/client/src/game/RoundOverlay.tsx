@@ -36,7 +36,10 @@ export function RoundCard({ view, names, sideLabel, teams, c, compact }: CardPro
   const tone = r.winningTeam === null || watching ? 'tie' : weWon ? 'win' : 'lose';
 
   return (
-    <section className={`round-card round-card-${tone} ${compact ? 'round-card-compact' : ''}`} aria-live="polite">
+    <section
+      className={`round-card round-card-${tone} ${compact ? 'round-card-compact' : ''} ${gameOver ? 'round-card-over' : ''}`}
+      aria-live="polite"
+    >
       {youWonGame && <Confetti />}
       {gameOver ? (
         <h2 className={`game-verdict ${youWonGame || watching ? 'win' : 'lose'}`}>

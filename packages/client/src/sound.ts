@@ -44,6 +44,9 @@ function audio(): AudioContext | null {
     if (!ctx) {
       const ac = new AudioContext();
       ctx = ac;
+      // Fetch the recordings now (if there are any), so even the first one plays the real sound.
+      loadSample(ac, 'play');
+      loadSample(ac, 'flip');
       // Taken away while you're still here: take it back right away.
       ac.onstatechange = () => {
         if (!muted && document.visibilityState === 'visible' && cutOff(ac)) wake(ac);
@@ -233,16 +236,32 @@ function clack(ac: AudioContext, at: number, pitch: number, size: number) {
   resonance(ac, at, 4900 * pitch, 18, 0.022, 1.4 * size);
 }
 
-/** A real recording, if one is put at /sounds/play.mp3 (optional; otherwise the synthesised clack). */
-let sample: AudioBuffer | null | undefined;
-function loadSample(ac: AudioContext) {
-  if (sample !== undefined) return;
-  sample = null;
-  fetch('/sounds/play.mp3')
+/**
+ * Real recordings in /sounds, where there are some (otherwise the synthesised sounds play):
+ * play.mp3 for a tile played (optional), flip.wav for a tile turned in your hand.
+ */
+const SAMPLE_FILES: Record<string, string> = { play: 'play.mp3', flip: 'flip.wav' };
+const samples = new Map<string, AudioBuffer | null>();
+function loadSample(ac: AudioContext, name = 'play') {
+  if (samples.has(name)) return;
+  samples.set(name, null);
+  fetch(`/sounds/${SAMPLE_FILES[name] ?? `${name}.mp3`}`)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
     .then((b) => ac.decodeAudioData(b))
-    .then((buf) => (sample = buf))
+    .then((buf) => samples.set(name, buf))
     .catch(() => {});
+}
+/** Play a recording from /sounds if there is one; false if not (yet). */
+function playSample(ac: AudioContext, name: string, at: number, rate = 1): boolean {
+  loadSample(ac, name);
+  const buf = samples.get(name);
+  if (!buf) return false;
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = rate;
+  src.connect(out(ac));
+  src.start(at);
+  return true;
 }
 
 /** Say a word out loud with the device's own voice. */
@@ -268,16 +287,8 @@ export const sfx = {
   play() {
     const ac = audio();
     if (!ac) return;
-    loadSample(ac);
     const t = ac.currentTime + 0.005;
-    if (sample) {
-      const src = ac.createBufferSource();
-      src.buffer = sample;
-      src.playbackRate.value = vary(1, 0.05);
-      src.connect(out(ac));
-      src.start(t);
-      return;
-    }
+    if (playSample(ac, 'play', t, vary(1, 0.05))) return;
     const pitch = vary(1, 0.07);
     clack(ac, t, pitch, 1);
     thud(ac, t, 220, 0.07, 2.2);
@@ -338,6 +349,21 @@ export const sfx = {
     const t = ac.currentTime;
     tone(ac, t, 784, 0.35, 0.12);
     tone(ac, t + 0.09, 1175, 0.45, 0.1);
+  },
+  /**
+   * Turning a tile end over end in your hand: a light lift, then it taps down against the
+   * tiles beside it (and settles with a tiny second tap).
+   */
+  flip() {
+    const ac = audio();
+    if (!ac) return;
+    const t = ac.currentTime;
+    // The recorded clack, as the turning tile comes down against the others.
+    if (playSample(ac, 'flip', t + 0.2, vary(1, 0.04))) return;
+    burst(ac, t, 0.03, 3000, 3, 0.1);
+    const pitch = vary(1.15, 0.06);
+    clack(ac, t + 0.26, pitch, 0.38);
+    clack(ac, t + 0.26 + vary(0.035, 0.3), pitch * 1.05, 0.14);
   },
   /** Picking up a tile. */
   pick() {

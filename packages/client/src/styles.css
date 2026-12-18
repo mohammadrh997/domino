@@ -1672,6 +1672,28 @@ button {
   height: auto;
   display: block;
 }
+.hand-face {
+  display: block;
+}
+/* Held for a moment: the tile spins half a turn about its own middle, flat on the table, and
+   settles with the ends swapped. Same size all the way (no zoom), drawn above the tiles beside
+   it while it turns, and only the transform animates, so it stays smooth on phones. */
+.hand-tile.turning {
+  position: relative;
+  z-index: 3;
+}
+.hand-flip {
+  will-change: transform;
+  animation: tile-spin 0.36s cubic-bezier(0.3, 0.9, 0.35, 1.08);
+}
+@keyframes tile-spin {
+  from {
+    transform: rotate(-180deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
 .hand-tile:disabled {
   cursor: default;
 }
@@ -2154,13 +2176,14 @@ button {
   }
   /* In voice chat there are two more buttons on that edge (mute and hang up): the step bar stops
      short of them too, so you can always mute or unmute between rounds. */
-  .me:has(.voice-leave) .round-pop .replay-bar {
+  .me-in-voice .round-pop .replay-bar {
     max-width: calc(100% - 10rem);
   }
-  /* With no step bar under it (the end of the game), the result would come down over those
-     buttons: it stays above them instead. */
-  .round-pop:not(:has(.replay-bar)) {
-    bottom: calc(100% + 1.6rem);
+  /* With no step bar under it (the end of the game, or not the host), the result would come
+     down over those buttons: it stays clear above them instead. (Plain classes, not :has, which
+     older iPhones ignore.) */
+  .round-pop-alone {
+    bottom: calc(100% + 2rem);
   }
 }
 /* A phone on its side has little height: one low row instead, Back/Forward on the left and the
@@ -2176,7 +2199,7 @@ button {
     padding: 0 6.8rem 0 0.6rem;
   }
   /* In voice chat: clear of the mute and hang-up buttons as well. */
-  .me:has(.voice-leave) .round-pop {
+  .me-in-voice .round-pop {
     padding-right: 8rem;
   }
   .round-pop .replay-bar {
@@ -2201,6 +2224,27 @@ button {
   /* With the title gone, the button sits beside the result's two lines. */
   .round-pop .round-card-compact .round-card-actions {
     grid-row: 1 / span 2;
+  }
+  /* The end of the game: its headline on top, the buttons beside the result under it. */
+  .round-pop .round-card-compact.round-card-over .round-card-actions {
+    grid-row: 2 / span 2;
+  }
+  .round-pop .round-card-compact .game-verdict {
+    font-size: 1.05rem;
+  }
+  .round-pop .round-card-compact .round-card-actions .waiting {
+    max-width: 8.5rem;
+    font-size: 0.72rem;
+    text-align: center;
+  }
+  .round-pop .round-card-compact .round-card-actions {
+    row-gap: 0.2rem;
+  }
+  .round-pop .round-card-compact .round-card-actions .link-btn {
+    font-size: 0.8rem;
+  }
+  .round-pop .round-card-compact .verdict-text {
+    white-space: nowrap;
   }
   .round-pop .round-card-compact .verdict-text {
     font-size: 0.95rem;

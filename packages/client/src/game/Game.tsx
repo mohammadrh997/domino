@@ -141,7 +141,15 @@ interface SnapBack {
 const DEAL_STEP_MS = 30;
 const DEAL_ANIM_MS = DEAL_STEP_MS * 4 * 8 + 500;
 
-const DRAG_START_PX = 8;
+const DRAG_START_PX = 18;
+/** Once a held tile has started turning, the finger can wander this far and it keeps turning. */
+const HELD_DRAG_PX = 40;
+/** Lifted over your hand, the finger counts as resting (and the tile turns) within this. */
+const STILL_PX = 10;
+/** Hold a tile in your hand this long (without moving it) and it turns end over end... */
+const HOLD_FLIP_MS = 450;
+/** ...and again this often, for as long as you keep holding it. */
+const HOLD_REFLIP_MS = 600;
 /**
  * A slam: end the drag with a quick flick down onto the board, like banging the tile on the table.
  * The last stretch goes down at least this far...
@@ -206,7 +214,12 @@ export function Game({ c }: { c: GameController }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   /** Where the dragged tile has been lately: to tell a flick down (a slam) from a gentle drop. */
   const trail = useRef<{ t: number; y: number }[]>([]);
-  const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean } | null>(null);
+  const press = useRef<{ key: string; tile: Tile; x: number; y: number; dragging: boolean; held?: boolean } | null>(
+    null,
+  );
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Where the finger last came to rest while a lifted tile is over your hand. */
+  const stillAt = useRef({ x: 0, y: 0 });
   // The finger's position and the floating tile are handled outside React: a move is one style change.
   const pointer = useRef({ x: 0, y: 0 });
   const dragEl = useRef<HTMLDivElement | null>(null);
@@ -388,6 +401,12 @@ export function Game({ c }: { c: GameController }) {
   // Your hand starts sorted; drag a tile within it to put it where you like. New tiles go on the end.
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => setOrder([]), [view.round]);
+  // Tiles you turned end over end (just on your screen), and the one turning right now.
+  const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
+  const [flipping, setFlipping] = useState<{ key: string; id: number } | null>(null);
+  useEffect(() => setFlipped(new Set()), [view.round]);
+  /** A tile the way you hold it: its ends swapped if you turned it. */
+  const held = (t: Tile): Tile => (flipped.has(tileKey(t)) ? [t[1], t[0]] : t);
   const hand = useMemo(() => {
     const sorted = table.hand.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const byKey = new Map(sorted.map((t) => [tileKey(t), t]));
@@ -446,12 +465,46 @@ export function Game({ c }: { c: GameController }) {
   const handlers = useRef({ move: onPointerMove, up: onPointerUp, cancel: onPointerCancel });
   handlers.current = { move: onPointerMove, up: onPointerUp, cancel: onPointerCancel };
 
+  /**
+   * Held for a moment: the tile turns end over end, and again and again while it's held (letting
+   * go then doesn't pick or play it). In your hand, or lifted a little but still over your hand
+   * with the finger resting; moving it, or holding it over the board, doesn't turn it.
+   */
+  function startHold(key: string) {
+    clearTimeout(holdTimer.current);
+    const turn = () => {
+      const p = press.current;
+      if (!p || p.key !== key) return;
+      if (p.dragging && !overHand()) return;
+      p.held = true;
+      holdTimer.current = setTimeout(turn, HOLD_REFLIP_MS);
+      setFlipped((s) => {
+        const next = new Set(s);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      });
+      setFlipping({ key, id: Date.now() });
+      sfx.flip();
+    };
+    holdTimer.current = setTimeout(turn, HOLD_FLIP_MS);
+  }
+
+  /** The lifted tile is over your hand (where letting go would put it back among your tiles). */
+  function overHand(): boolean {
+    const p = press.current;
+    const snap = slots.current;
+    return !!p && !!snap && handSlot(snap, pointer.current.x, pointer.current.y, p.key) !== null;
+  }
+
   function onPointerDown(e: RPointerEvent<HTMLButtonElement>, t: Tile) {
     if (e.button !== 0) return;
     e.preventDefault();
-    press.current = { key: tileKey(t), tile: t, x: e.clientX, y: e.clientY, dragging: false };
+    const key = tileKey(t);
+    press.current = { key, tile: t, x: e.clientX, y: e.clientY, dragging: false };
     trail.current = [];
+    startHold(key);
     const move = (ev: PointerEvent) => handlers.current.move(ev);
+
     const up = (ev: PointerEvent) => {
       stop();
       handlers.current.up(ev);
@@ -483,12 +536,21 @@ export function Game({ c }: { c: GameController }) {
     trail.current.push({ t: e.timeStamp, y: e.clientY });
     while (trail.current.length > 1 && e.timeStamp - trail.current[0]!.t > SLAM_TRAIL_MS) trail.current.shift();
     if (!p.dragging) {
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START_PX) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < (p.held ? HELD_DRAG_PX : DRAG_START_PX)) return;
       p.dragging = true;
+      clearTimeout(holdTimer.current); // lifted: it turns again once the finger rests over your hand
+      setFlipping(null);
+      stillAt.current = { x: -1e6, y: -1e6 }; // (so the check below starts the wait for a rest)
       slots.current = snapshotHand();
       if (myTurn && movesFor(p.tile).length > 0) setSelected(p.key); // shows where it can go
       sfx.pick();
       setDrag({ key: p.key, tile: p.tile, hot: null, insertAt: null });
+    }
+    // Lifted: moving it about never turns it; resting over your hand does, after a moment.
+    if (p.dragging && Math.hypot(e.clientX - stillAt.current.x, e.clientY - stillAt.current.y) > STILL_PX) {
+      stillAt.current = { x: e.clientX, y: e.clientY };
+      clearTimeout(holdTimer.current); // (a turn already under way finishes)
+      if (overHand()) startHold(p.key);
     }
     placeDragTile();
     // The rest (what's under the finger) once per frame, however often the screen reports moves.
@@ -526,9 +588,10 @@ export function Game({ c }: { c: GameController }) {
   function onPointerUp(e: PointerEvent) {
     const p = press.current;
     if (!p) return;
+    clearTimeout(holdTimer.current);
     if (!p.dragging) {
       press.current = null;
-      onTapTile(p.tile);
+      if (!p.held) onTapTile(p.tile);
       return;
     }
     const snapshot = slots.current;
@@ -566,6 +629,7 @@ export function Game({ c }: { c: GameController }) {
   }
 
   function onPointerCancel() {
+    clearTimeout(holdTimer.current);
     endDrag();
   }
 
@@ -755,7 +819,7 @@ export function Game({ c }: { c: GameController }) {
         </div>
       )}
 
-      <footer className={`me ${myTurn ? 'me-active' : ''}`}>
+      <footer className={`me ${myTurn ? 'me-active' : ''} ${c.voice?.joined ? 'me-in-voice' : ''}`}>
         {bubbles[me] && (
           <span key={bubbles[me].id} className="react-bubble react-bubble-me" dir="auto">
             {bubbles[me].text}
@@ -792,7 +856,7 @@ export function Game({ c }: { c: GameController }) {
         )}
         {/* Between rounds the result floats just above your hand, over the table: nothing moves. */}
         {roundOver && counted && (
-          <div className="round-pop">
+          <div className={`round-pop ${replaySteps > 0 && (stepTo || replayed) ? '' : 'round-pop-alone'}`}>
             <RoundCard view={view} names={names} sideLabel={sideLabel} teams={teams} c={c} compact />
             {replaySteps > 0 && (stepTo || replayed) && (
               <div className="replay-bar">
@@ -909,6 +973,7 @@ export function Game({ c }: { c: GameController }) {
                   myTurn && !playable ? 'dim' : '',
                   selected === key ? 'selected' : '',
                   drag?.key === key || snap?.key === key ? 'lifted' : '',
+                  flipping?.key === key ? 'turning' : '',
                 ].join(' ')}
                 data-tile={key}
                 style={{ '--i': i, '--shift': `${shift}px` } as CSSProperties}
@@ -921,7 +986,12 @@ export function Game({ c }: { c: GameController }) {
                 aria-disabled={!playable}
                 aria-label={`Tile ${t[0]} ${t[1]}`}
               >
-                <TileSvg top={t[0]} bottom={t[1]} />
+                <span
+                  key={flipping?.key === key ? flipping.id : 0}
+                  className={`hand-face ${flipping?.key === key ? 'hand-flip' : ''}`}
+                >
+                  <TileSvg top={held(t)[0]} bottom={held(t)[1]} />
+                </span>
               </button>
             );
           })}
@@ -941,7 +1011,7 @@ export function Game({ c }: { c: GameController }) {
           style={{ left: snap.x, top: snap.y, '--dx': `${snap.dx}px`, '--dy': `${snap.dy}px` } as CSSProperties}
           aria-hidden
         >
-          <TileSvg top={snap.tile[0]} bottom={snap.tile[1]} />
+          <TileSvg top={held(snap.tile)[0]} bottom={held(snap.tile)[1]} />
         </div>
       )}
 
@@ -954,7 +1024,12 @@ export function Game({ c }: { c: GameController }) {
           }}
           aria-hidden
         >
-          <TileSvg top={drag.tile[0]} bottom={drag.tile[1]} />
+          <span
+            key={flipping?.key === drag.key ? flipping.id : 0}
+            className={`hand-face ${flipping?.key === drag.key ? 'hand-flip' : ''}`}
+          >
+            <TileSvg top={held(drag.tile)[0]} bottom={held(drag.tile)[1]} />
+          </span>
         </div>
       )}
 
