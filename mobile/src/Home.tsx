@@ -1,41 +1,115 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { normalizeCode, type RoomSummary } from '@domino/engine';
+import { BOT_LEVELS, normalizeCode, type BotLevel, type RoomSummary } from '@domino/engine';
 import { MODE_INFO } from './modes';
 import { useRoomList, type RoomStatus } from './net';
 import { cleanServer, DEFAULT_SERVER } from './storage';
 import { TileImage } from './Tile';
-import { C } from './theme';
-import { Btn, Card, LinkBtn } from './ui';
+import { C, F } from './theme';
+import { Btn, Card, LinkBtn, Segmented, styles as ui } from './ui';
 
 /** The first screen: your name, the rooms people are in, join by code, or make your own. */
 export function Home({
   initialName,
+  initialBots,
   busy,
   status,
   server,
   onCreate,
   onJoin,
   onServer,
+  onPractice,
+  inviteCode,
+  onDismissInvite,
 }: {
   initialName: string;
+  initialBots: BotLevel;
   busy: boolean;
   status: RoomStatus;
   server: string;
   onCreate: (name: string) => void;
   onJoin: (code: string, name: string) => void;
   onServer: (url: string) => void;
+  /** Play against bots on this phone (no connection needed). */
+  onPractice: (name: string, bots: BotLevel) => void;
+  /** Opened from a friend's invite link: just ask for a name. */
+  inviteCode: string | null;
+  onDismissInvite: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(initialName);
   const [code, setCode] = useState('');
+  const [bots, setBots] = useState<BotLevel>(initialBots);
   const [askCodeFor, setAskCodeFor] = useState<number | null>(null);
   const [serverOpen, setServerOpen] = useState(false);
   const rooms = useRoomList();
   const asked = rooms?.find((r) => r.id === askCodeFor && !r.public) ?? null;
   const offline = status !== 'online';
   const clean = name.trim();
+
+  const logo = (
+    <>
+      <View style={styles.logo}>
+        <View style={{ transform: [{ rotate: '-12deg' }] }}>
+          <TileImage top={6} bottom={6} width={40} />
+        </View>
+        <View style={{ transform: [{ rotate: '10deg' }, { translateY: 4 }], marginLeft: 5 }}>
+          <TileImage top={6} bottom={3} width={40} />
+        </View>
+      </View>
+      <Text style={styles.h1}>Domino</Text>
+    </>
+  );
+
+  const nameField = (
+    <>
+      <Text style={styles.label}>Your name</Text>
+      <TextInput
+        value={name}
+        onChangeText={setName}
+        maxLength={16}
+        placeholder="So your friends know it's you"
+        placeholderTextColor="rgba(244,234,211,0.35)"
+        style={styles.input}
+        autoCorrect={false}
+        autoFocus={!!inviteCode && !initialName}
+      />
+    </>
+  );
+
+  // Opened from a friend's link: just ask for a name.
+  if (inviteCode) {
+    return (
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          style={styles.page}
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Card>
+            {logo}
+            <Text style={styles.tagline}>
+              You’re invited to room <Text style={styles.inviteCode}>{inviteCode}</Text>
+            </Text>
+            {nameField}
+            <Btn
+              title={offline ? 'Connecting…' : busy ? 'Joining…' : 'Join game'}
+              primary
+              onPress={() => onJoin(inviteCode, clean)}
+              disabled={busy || offline}
+              style={{ marginTop: 18 }}
+            />
+            <View style={styles.practice}>
+              <Pressable onPress={onDismissInvite} hitSlop={8}>
+                {({ pressed }) => <Text style={[styles.practiceLink, pressed && { opacity: 0.6 }]}>Go to the main menu instead</Text>}
+              </Pressable>
+            </View>
+          </Card>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -44,28 +118,11 @@ export function Home({
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.logo}>
-          <View style={{ transform: [{ rotate: '-12deg' }] }}>
-            <TileImage top={6} bottom={6} width={34} />
-          </View>
-          <View style={{ transform: [{ rotate: '10deg' }], marginLeft: 6 }}>
-            <TileImage top={6} bottom={3} width={34} />
-          </View>
-        </View>
-        <Text style={styles.h1}>Domino</Text>
-        <Text style={styles.tagline}>Play with your friends</Text>
+        <Card>
+          {logo}
+          <Text style={styles.tagline}>Play with your friends</Text>
 
-        <Card style={{ marginTop: 18 }}>
-          <Text style={styles.label}>Your name</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            maxLength={16}
-            placeholder="So your friends know it's you"
-            placeholderTextColor="rgba(244,234,211,0.35)"
-            style={styles.input}
-            autoCorrect={false}
-          />
+          {nameField}
 
           <View style={styles.roomsHead}>
             <Text style={styles.label}>Rooms</Text>
@@ -78,7 +135,7 @@ export function Home({
               <OpenRoom
                 key={r.id}
                 room={r}
-                disabled={busy || offline || !clean}
+                disabled={busy || offline}
                 onPress={() => {
                   if (r.code) onJoin(r.code, clean);
                   else setAskCodeFor(r.id);
@@ -96,22 +153,28 @@ export function Home({
               autoCapitalize="characters"
               autoCorrect={false}
               style={[styles.input, styles.codeInput]}
-              onSubmitEditing={() => code.length === 4 && clean && onJoin(code, clean)}
+              onSubmitEditing={() => code.length === 4 && onJoin(code, clean)}
             />
-            <Btn title="Join" onPress={() => onJoin(code, clean)} disabled={busy || offline || code.length < 4 || !clean} />
+            <Btn title="Join" onPress={() => onJoin(code, clean)} disabled={busy || offline || code.length < 4} />
           </View>
           {asked && (
             <Text style={styles.hint}>🔒 {asked.host ? `${asked.host}'s` : 'That'} room is private: ask them for the code.</Text>
           )}
-          {!clean && <Text style={styles.hint}>Type your name first.</Text>}
 
           <Btn
             title={offline ? 'Connecting to server…' : busy ? 'Creating…' : '+ Create a room'}
             primary
             onPress={() => onCreate(clean)}
-            disabled={busy || offline || !clean}
+            disabled={busy || offline}
             style={{ marginTop: 16 }}
           />
+
+          <View style={styles.practice}>
+            <Pressable onPress={() => onPractice(clean, bots)} hitSlop={8}>
+              {({ pressed }) => <Text style={[styles.practiceLink, pressed && { opacity: 0.6 }]}>Practice against bots →</Text>}
+            </Pressable>
+            <Segmented small options={BOT_LEVELS} value={bots} onChange={setBots} label={(l) => l[0]!.toUpperCase() + l.slice(1)} />
+          </View>
         </Card>
 
         <Pressable onPress={() => setServerOpen(true)} style={styles.serverLine} hitSlop={8}>
@@ -199,25 +262,39 @@ function ServerDialog({
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: C.felt3 },
-  content: { paddingHorizontal: 18 },
+  page: { flex: 1 },
+  // The card sits in the middle of the screen, like the website's.
+  content: { paddingHorizontal: 18, flexGrow: 1, justifyContent: 'center' },
   logo: { flexDirection: 'row', justifyContent: 'center' },
-  h1: { color: C.brassHi, fontSize: 40, fontWeight: '800', textAlign: 'center', marginTop: 10, fontStyle: 'italic', fontFamily: 'serif' },
-  tagline: { color: C.creamDim, textAlign: 'center', marginTop: 2 },
-  label: { color: C.creamDim, fontSize: 13, fontWeight: '700', marginBottom: 6 },
-  small: { color: C.creamDim, fontSize: 12 },
-  input: {
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    color: C.cream,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(216,180,106,0.35)',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
+  h1: {
+    color: C.brassHi,
+    fontSize: 42,
+    fontFamily: F.serif,
+    letterSpacing: 0.8,
+    textAlign: 'center',
+    marginTop: 8,
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 0,
   },
+  tagline: { color: C.creamDim, fontFamily: F.serifItalic, fontSize: 16, textAlign: 'center', marginTop: 2, marginBottom: 24 },
+  label: ui.label,
+  small: { color: C.creamDim, fontSize: 12 },
+  input: ui.input,
   roomsHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 18 },
-  empty: { color: C.creamDim, fontStyle: 'italic', marginBottom: 4 },
+  empty: {
+    color: C.creamDim,
+    fontSize: 14,
+    textAlign: 'center',
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(216,180,106,0.25)',
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
   room: {
     backgroundColor: 'rgba(244,234,211,0.06)',
     borderRadius: 12,
@@ -227,10 +304,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(216,180,106,0.2)',
   },
   roomTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  roomName: { color: C.cream, fontWeight: '700', fontSize: 15, flexShrink: 1 },
+  roomName: { color: C.cream, fontFamily: F.serif, fontSize: 16, flexShrink: 1 },
   roomMode: { color: C.brassHi, fontSize: 12, fontWeight: '700' },
   people: { color: C.creamDim, fontSize: 13, marginTop: 3 },
   roomState: { color: C.creamDim, fontSize: 12, marginTop: 2 },
+  practice: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 16 },
+  practiceLink: { color: C.cream, fontSize: 14 },
+  inviteCode: { color: C.brassHi, fontFamily: F.serif, letterSpacing: 2 },
   joinRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   codeInput: { flex: 1, minWidth: 0, letterSpacing: 6, fontWeight: '800', textAlign: 'center' },
   hint: { color: C.creamDim, fontSize: 13, marginTop: 8 },

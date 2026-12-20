@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { C } from './theme';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { C, F, TEX } from './theme';
 
 export function Btn({
   title,
@@ -54,25 +54,59 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
   label,
+  small,
 }: {
   options: readonly T[];
   value: T;
   onChange: (v: T) => void;
   label: (v: T) => string;
+  /** The website's little one, under the practice link. */
+  small?: boolean;
 }) {
   return (
-    <View style={styles.seg}>
+    <View style={[styles.seg, small && styles.segSmall]}>
       {options.map((o) => (
-        <Pressable key={String(o)} onPress={() => onChange(o)} style={[styles.segItem, o === value && styles.segOn]}>
-          <Text style={[styles.segText, o === value && styles.segTextOn]}>{label(o)}</Text>
+        <Pressable key={String(o)} onPress={() => onChange(o)} style={[small ? styles.segItemSmall : styles.segItem, o === value && styles.segOn]}>
+          <Text numberOfLines={1} style={[styles.segText, small && styles.segTextSmall, o === value && styles.segTextOn]}>
+            {label(o)}
+          </Text>
         </Pressable>
       ))}
     </View>
   );
 }
 
+/** A walnut board with a brass inlay line, like the website's cards and panels. */
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  return (
+    <View style={[styles.card, style]}>
+      <Texture source={TEX.walnut} />
+      <View style={styles.inlay} pointerEvents="none" />
+      {children}
+    </View>
+  );
+}
+
+/** A picture filling its parent (less `inset` on each side), behind the rest. */
+export function Texture({ source, inset = 0, radius }: { source: number; inset?: number; radius?: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { top: inset, left: inset, right: inset, bottom: inset, borderRadius: radius, overflow: 'hidden' }]}
+    >
+      <Image source={source} resizeMode="cover" style={styles.textureImage} />
+    </View>
+  );
+}
+
+/** The walnut tabletop behind a whole screen. */
+export function Backdrop({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.backdrop}>
+      <Texture source={TEX.backdrop} />
+      {children}
+    </View>
+  );
 }
 
 export function Tag({ text, dim }: { text: string; dim?: boolean }) {
@@ -85,49 +119,85 @@ export function Tag({ text, dim }: { text: string; dim?: boolean }) {
 
 export const styles = StyleSheet.create({
   btn: {
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 12,
-    paddingHorizontal: 18,
-    backgroundColor: 'rgba(244,234,211,0.1)',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(216,180,106,0.45)',
+    borderColor: 'rgba(216,180,106,0.35)',
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 46,
   },
-  primary: { backgroundColor: C.brass, borderColor: C.brassHi },
-  small: { paddingVertical: 7, paddingHorizontal: 12, minHeight: 34, borderRadius: 10 },
+  primary: { backgroundColor: '#d4b26c', borderColor: '#a8873f', boxShadow: '0 2px 0 #6e5224, 0 3px 8px rgba(0,0,0,0.25)' },
+  small: { paddingVertical: 7, paddingHorizontal: 14, minHeight: 34 },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.75, transform: [{ scale: 0.98 }] },
   btnText: { color: C.cream, fontSize: 16, fontWeight: '600' },
-  primaryText: { color: C.walnut0, fontWeight: '700' },
+  primaryText: { color: '#2a1a06', fontWeight: '600', fontSize: 17 },
   smallText: { fontSize: 14 },
   link: { color: C.brassHi, fontSize: 15, fontWeight: '600' },
   seg: {
     flexDirection: 'row',
-    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(216,180,106,0.4)',
-    overflow: 'hidden',
+    borderColor: 'rgba(216,180,106,0.2)',
+    padding: 3,
   },
-  segItem: { flex: 1, paddingVertical: 9, alignItems: 'center' },
-  segOn: { backgroundColor: C.brass },
-  segText: { color: C.cream, fontWeight: '600' },
-  segTextOn: { color: C.walnut0 },
+  segItem: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 9 },
+  segSmall: { flexShrink: 0 },
+  // Its own style, not segItem's: on Android `flex: 1` beats a width and leaves the buttons 0 wide.
+  segItemSmall: { width: 66, paddingVertical: 4, alignItems: 'center', borderRadius: 9 },
+  segOn: { backgroundColor: C.brass, boxShadow: 'inset 0 1px 0 rgba(255,240,200,0.6)' },
+  segText: { color: C.creamDim, fontWeight: '600' },
+  segTextSmall: { fontSize: 12.5, fontFamily: F.serif, fontWeight: 'normal' },
+  segTextOn: { color: '#2a1a06' },
   card: {
-    backgroundColor: 'rgba(43,25,13,0.94)',
-    borderRadius: 18,
+    backgroundColor: C.walnut2,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: C.walnut0,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    overflow: 'hidden',
+    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), inset 0 -2px 3px rgba(0,0,0,0.35), 0 18px 40px rgba(0,0,0,0.6)',
+  },
+  inlay: {
+    position: 'absolute',
+    top: 7,
+    left: 7,
+    right: 7,
+    bottom: 7,
     borderWidth: 1,
     borderColor: 'rgba(216,180,106,0.35)',
-    padding: 18,
+    borderRadius: 16,
+  },
+  backdrop: { flex: 1, backgroundColor: '#24140a' },
+  textureImage: { width: '100%', height: '100%' },
+  /** A small uppercase brass heading over a field, like the website's. */
+  label: { color: C.brass, fontSize: 12, textTransform: 'uppercase', letterSpacing: 1.4, marginBottom: 7 },
+  /** A text box: a little felt panel set into the wood. */
+  input: {
+    backgroundColor: C.felt3,
+    color: C.cream,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.5)',
+    boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.45)',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 17,
+    // In the browser copy, so it sits over the card's wood picture.
+    position: 'relative',
   },
   tag: {
-    borderRadius: 6,
-    paddingHorizontal: 5,
+    borderRadius: 999,
+    paddingHorizontal: 6,
     paddingVertical: 1,
     backgroundColor: 'rgba(216,180,106,0.25)',
     marginLeft: 4,
   },
   tagDim: { backgroundColor: 'rgba(244,234,211,0.1)' },
-  tagText: { color: C.brassHi, fontSize: 11, fontWeight: '700' },
+  tagText: { color: C.brassHi, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
 });

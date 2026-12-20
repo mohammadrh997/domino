@@ -70,3 +70,40 @@ export const TileImage = memo(function TileImage({
     </Svg>
   );
 });
+
+/**
+ * A player's tiles in one picture (cheaper than one picture per tile): standing side by side, or
+ * lying on their side in a column. Null is a face-down tile. `size` is a tile's short side, in points.
+ */
+export const TileRow = memo(function TileRow({
+  tiles,
+  size,
+  flat,
+  gap = 3,
+}: {
+  tiles: readonly (readonly [number, number] | null)[];
+  size: number;
+  flat?: boolean;
+  gap?: number;
+}) {
+  const n = tiles.length;
+  if (n === 0) return null;
+  const long = n * size + (n - 1) * gap;
+  const w = flat ? size * 2 : long;
+  const h = flat ? long : size * 2;
+  return (
+    <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      {tiles.map((t, i) => {
+        const at = i * (size + gap) + size / 2;
+        const transform = flat
+          ? `translate(${size} ${at}) scale(${size}) rotate(90)`
+          : `translate(${at} ${size}) scale(${size})`;
+        return (
+          <G key={i} transform={transform}>
+            {t ? <TileFace top={t[0]} bottom={t[1]} /> : <TileBack />}
+          </G>
+        );
+      })}
+    </Svg>
+  );
+});

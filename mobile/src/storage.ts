@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Mode } from '@domino/engine';
+import type { BotLevel, Mode } from '@domino/engine';
 
 /** The game server everyone plays on. It can be changed in the app's settings (your own server). */
 export const DEFAULT_SERVER = 'https://domino-p60p.onrender.com';
@@ -13,6 +13,8 @@ export interface Settings {
   name: string;
   mode: Mode;
   timer: number;
+  /** How well the bots play in practice games. */
+  bots: BotLevel;
 }
 
 /** A random id this phone keeps, so closing the app and coming back puts you back in your seat. */
@@ -46,11 +48,11 @@ export function cleanServer(input: string): string {
 export async function loadSettings(): Promise<Settings> {
   try {
     const s = JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY)) ?? '');
-    if (s && (s.mode === 'draw2' || s.mode === 'block4')) return { name: '', timer: 30, ...s };
+    if (s && (s.mode === 'draw2' || s.mode === 'block4')) return { name: '', timer: 30, bots: 'normal', ...s };
   } catch {
     /* first time */
   }
-  return { name: '', mode: 'block4', timer: 30 };
+  return { name: '', mode: 'block4', timer: 30, bots: 'normal' };
 }
 
 export function saveSettings(s: Settings): void {

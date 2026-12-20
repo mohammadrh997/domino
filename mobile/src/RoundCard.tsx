@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { PlayerView } from '@domino/engine';
-import { C } from './theme';
-import { Btn, LinkBtn } from './ui';
+import { C, F, TEX } from './theme';
+import { Btn, LinkBtn, Texture } from './ui';
 
 /** The end-of-round result (or the end of the game): who won, how many points, and what's next. */
 export function RoundCard({
@@ -17,6 +18,7 @@ export function RoundCard({
   onQuit,
   bots,
   onTakeSeat,
+  replaying,
 }: {
   view: PlayerView;
   names: string[];
@@ -30,7 +32,12 @@ export function RoundCard({
   onQuit: () => void;
   bots: boolean[];
   onTakeSeat?: (seat: number) => void;
+  /** Looking back through the round's moves: the card folds away on its own, until you open it. */
+  replaying: boolean;
 }) {
+  // null: not chosen, so it follows `replaying`.
+  const [hidden, setHidden] = useState<boolean | null>(null);
+  const folded = hidden ?? replaying;
   const r = view.roundResult!;
   const gameOver = view.phase === 'gameOver';
   const watching = view.spectating;
@@ -51,9 +58,51 @@ export function RoundCard({
   const tone = r.winningTeam === null || watching ? C.brass : weWon ? C.ok : C.danger;
   const waitText = (s: string[]) => (s.length ? s.join(', ') : 'everyone');
 
+  const action = gameOver ? (
+    waiting ? (
+      <>
+        <Text style={styles.waiting}>Rematch! Waiting for {waitText(waitingFor)}…</Text>
+        {onStartNow && <LinkBtn title="Start now" onPress={onStartNow} />}
+      </>
+    ) : (
+      <>
+        {onLobby && <Btn title="Back to room" onPress={onLobby} small />}
+        <Btn title="Rematch" primary onPress={onNext} small />
+      </>
+    )
+  ) : waiting ? (
+    <Text style={styles.waiting} numberOfLines={2}>
+      Waiting for {waitText(waitingFor)}…
+    </Text>
+  ) : (
+    <Btn title="Next round" primary small onPress={onNext} style={styles.next} />
+  );
+
+  // Folded away, only the button is left, so the whole table shows (to look back over the round).
+  if (folded) {
+    return (
+      <View style={styles.foldedRow}>
+        <Pressable onPress={() => setHidden(false)} hitSlop={8} style={({ pressed }) => [styles.unfold, pressed && { opacity: 0.7 }]}>
+          <Text style={[styles.unfoldText, { color: tone }]} numberOfLines={1}>
+            ▴ {verdict}
+            {r.winningTeam !== null ? ` +${r.points}` : ''}
+          </Text>
+        </Pressable>
+        <View style={styles.foldedActions}>{action}</View>
+      </View>
+    );
+  }
+
+  const fold = (
+    <Pressable onPress={() => setHidden(true)} hitSlop={10} style={({ pressed }) => [styles.fold, pressed && { opacity: 0.6 }]}>
+      <Text style={styles.foldText}>▾</Text>
+    </Pressable>
+  );
+
   return (
     <View style={[styles.card, { borderColor: tone }]}>
-      {gameOver ? (
+      <Texture source={TEX.walnut} />
+      {gameOver && (
         <Text style={[styles.gameVerdict, { color: youWonGame || watching ? C.brassHi : C.cream }]}>
           {youWonGame
             ? teams
@@ -61,37 +110,29 @@ export function RoundCard({
               : 'You win the game! 🎉'
             : `${sideLabel(view.winningTeam!)} win${teams ? '' : 's'} the game`}
         </Text>
-      ) : (
-        <Text style={styles.title}>Round {view.round}</Text>
       )}
-      <View style={styles.verdictRow}>
-        <Text style={styles.verdict} numberOfLines={1}>
-          {verdict}
-        </Text>
-        {r.winningTeam !== null && <Text style={styles.points}>+{r.points}</Text>}
+      {/* Like the website's: the result on the left, what's next on the right. */}
+      <View style={styles.mainRow}>
+        <View style={styles.result}>
+          <View style={styles.verdictRow}>
+            <Text style={[styles.verdict, tone === C.danger && styles.lost]} numberOfLines={1}>
+              {verdict}
+            </Text>
+            {r.winningTeam !== null && <Text style={styles.points}>+{r.points}</Text>}
+          </View>
+          <Text style={styles.why} numberOfLines={2}>
+            {why}
+          </Text>
+        </View>
+        {fold}
+        {!gameOver && <View style={styles.side}>{action}</View>}
       </View>
-      <Text style={styles.why}>{why}</Text>
-
-      <View style={styles.actions}>
-        {gameOver ? (
-          waiting ? (
-            <>
-              <Text style={styles.waiting}>Rematch! Waiting for {waitText(waitingFor)}…</Text>
-              {onStartNow && <LinkBtn title="Start now" onPress={onStartNow} />}
-            </>
-          ) : (
-            <>
-              {onLobby && <Btn title="Back to room" onPress={onLobby} small />}
-              <Btn title="Rematch" primary onPress={onNext} small />
-            </>
-          )
-        ) : waiting ? (
-          <Text style={styles.waiting}>Waiting for {waitText(waitingFor)}…</Text>
-        ) : (
-          <Btn title="Next round" primary onPress={onNext} />
-        )}
-        {gameOver && <LinkBtn title="Leave room" onPress={onQuit} />}
-      </View>
+      {gameOver && (
+        <View style={styles.actions}>
+          {action}
+          <LinkBtn title="Leave room" onPress={onQuit} />
+        </View>
+      )}
       {/* Watching: between rounds (or games) take a bot's seat, ready for the next one. */}
       {watching && onTakeSeat && bots.some(Boolean) && (
         <View style={styles.seats}>
@@ -159,20 +200,53 @@ export function ScoreSheet({
 }
 
 const styles = StyleSheet.create({
+  // A walnut panel, like the website's.
   card: {
-    backgroundColor: 'rgba(26,15,8,0.95)',
-    borderRadius: 16,
-    borderWidth: 2,
-    padding: 14,
+    backgroundColor: C.walnut2,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    overflow: 'hidden',
+    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), 0 12px 30px rgba(0,0,0,0.6)',
   },
   title: { color: C.creamDim, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
-  gameVerdict: { fontSize: 19, fontWeight: '800', marginBottom: 2 },
-  verdictRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 2 },
-  verdict: { color: C.cream, fontSize: 19, fontWeight: '800', flexShrink: 1 },
-  points: { color: C.brassHi, fontSize: 19, fontWeight: '800' },
-  why: { color: C.creamDim, fontSize: 13, marginTop: 2 },
+  gameVerdict: { fontSize: 20, fontFamily: F.serif, marginBottom: 4 },
+  mainRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  result: { flex: 1, minWidth: 0 },
+  side: { maxWidth: '48%', alignItems: 'flex-end' },
+  next: { paddingHorizontal: 16 },
+  verdictRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  verdict: { color: C.cream, fontSize: 19, fontFamily: F.serif, flexShrink: 1 },
+  points: { color: C.brassHi, fontSize: 19, fontFamily: F.serif },
+  // A lost round reads in the website's soft red.
+  lost: { color: '#f0a38f' },
+  why: { color: C.creamDim, fontSize: 12, marginTop: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10 },
-  waiting: { color: C.creamDim, fontStyle: 'italic', flexShrink: 1 },
+  waiting: { color: C.creamDim, fontStyle: 'italic', flexShrink: 1, fontSize: 13 },
+  fold: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.3)',
+  },
+  foldText: { color: C.cream, fontSize: 14, lineHeight: 16 },
+  foldedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  unfold: {
+    flexShrink: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(26,15,8,0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.35)',
+  },
+  unfoldText: { fontFamily: F.serif, fontSize: 14 },
+  foldedActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0, maxWidth: '60%' },
   seats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   sheet: {
     backgroundColor: C.walnut1,

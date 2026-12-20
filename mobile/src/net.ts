@@ -114,6 +114,8 @@ export function useRoom() {
     seat: (seat: number) => call((s) => s.emitWithAck('room:seat', { seat })),
     watch: () => call((s) => s.emitWithAck('room:watch')),
     kick: (slot: number) => call((s) => s.emitWithAck('room:kick', { slot })),
+    /** Host only: switch someone's mic off for everyone (they may be talking on the website). */
+    mute: (slot: number, muted: boolean) => call((s) => s.emitWithAck('room:mute', { slot, muted })),
     peekAsk: (seat: number) => call((s) => s.emitWithAck('peek:ask', { seat })),
     peekAnswer: (slot: number, allow: boolean) => call((s) => s.emitWithAck('peek:answer', { slot, allow })),
     peekStop: (slot?: number) => call((s) => s.emitWithAck('peek:stop', slot === undefined ? {} : { slot })),
@@ -126,9 +128,13 @@ export function useRoom() {
     act: (action: Action, slam?: number) =>
       call((s) => s.emitWithAck('game:action', slam ? { action, slam } : { action })),
     slam,
-    ready: () => getSocket().emit('game:ready'),
+    ready: () => {
+      getSocket().emit('game:ready');
+    },
     reaction,
-    react: (text: string) => getSocket().emit('game:react', { text }),
+    react: (text: string) => {
+      getSocket().emit('game:react', { text });
+    },
   };
 }
 

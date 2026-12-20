@@ -1,12 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
-  Alert,
   Animated,
   Easing,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -32,13 +31,14 @@ import {
   type RoomView,
   type Tile,
 } from '@domino/engine';
-import { Board, type BoardApi, type Ghost } from './Board';
+import { Board, SLAM_LAND_MS, type BoardApi, type Ghost } from './Board';
 import type { RoomApi } from './net';
 import { RoundCard, ScoreSheet } from './RoundCard';
 import { sfx, useMuted } from './sound';
-import { TileImage } from './Tile';
-import { C } from './theme';
-import { Btn, LinkBtn, Tag } from './ui';
+import { TileImage, TileRow } from './Tile';
+import { confirm } from './confirm';
+import { C, F, TEX } from './theme';
+import { Btn, LinkBtn, Tag, Texture } from './ui';
 
 /** End of a round: tiles turn up, pips are counted for a moment, then the result shows. */
 const REVEAL_MS = 1850;
@@ -92,7 +92,18 @@ function describeStep(a: Action, names: string[]): string {
 
 type Bubble = { text: string; id: number };
 
-export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: RoomView; onError: (e: string) => void }) {
+export function GameScreen({
+  room,
+  view: rv,
+  onError,
+  practice = false,
+}: {
+  room: RoomApi;
+  view: RoomView;
+  onError: (e: string) => void;
+  /** Against bots on this phone: leave straight away, nobody to watch or wait for. */
+  practice?: boolean;
+}) {
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
   const serverGame = rv.game!;
@@ -190,14 +201,19 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnKey, myTurn]);
 
-  // Someone else slammed their tile down.
+  // A tile slammed down: the tiles around it rattle. Only when a player does it (a fast flick onto
+  // the board), never on its own. Yours shows at once; someone else's when the server says so.
+  const [shake, setShake] = useState<{ id: number; power: number } | null>(null);
   const lastSlam = useRef(0);
-  useEffect(() => {
-    if (!room.slam) return;
+  function slamTable(power = 1) {
     const now = Date.now();
-    if (now - lastSlam.current < 400) return;
+    if (now - lastSlam.current < 400) return; // the same slam seen twice
     lastSlam.current = now;
-    setTimeout(() => sfx.slam(), 300);
+    setShake((s) => ({ id: (s?.id ?? 0) + 1, power }));
+    setTimeout(() => sfx.slam(), SLAM_LAND_MS);
+  }
+  useEffect(() => {
+    if (room.slam) slamTable(room.slam.power);
   }, [room.slam?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Reactions: the newest one per seat floats for a moment ----
@@ -338,7 +354,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
   }
 
   // ---- Holding and dragging a tile ----
-  const tileW = Math.min(46, (screenW - 16 - HAND_GAP * Math.max(0, hand.length - 1)) / Math.max(hand.length, 7));
+  const tileW = Math.min(46, (screenW - 32 - HAND_GAP * Math.max(0, hand.length - 1)) / Math.max(hand.length, 7));
   const board = useRef<BoardApi>(null);
   const handBox = useRef<ComponentRef<typeof View>>(null);
   const handRect = useRef({ x: 0, y: 0, w: 0, h: 0 });
@@ -348,7 +364,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
   const stillAt = useRef({ x: 0, y: 0 });
   const pointer = useRef({ x: 0, y: 0 });
   const trail = useRef<{ t: number; y: number }[]>([]);
-  const dragPos = useRef(new Animated.ValueXY()).current;
+  const dragPos = useState(() => new Animated.ValueXY())[0];
 
   /** The slot (0-based) the finger is over in your hand, or null if it isn't over your hand. */
   function handSlot(x: number, y: number, draggedKey: string): number | null {
@@ -394,7 +410,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
   const handKeys = view.hand.map(tileKey).sort().join(',');
   useEffect(() => {
     if (press.current) endDrag();
-  }, [view.round, handKeys]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view.round, handKeys]);
 
   const gestures = {
     down(t: Tile, e: GestureResponderEvent) {
@@ -459,7 +475,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
       const end = hot && moves.some((m) => m.end === hot) ? hot : null;
       if (end) {
         const power = slamPower(trail.current, g.moveY, Date.now());
-        if (power) setTimeout(() => sfx.slam(), 120);
+        if (power) slamTable(power);
         void act({ type: 'play', player: me, tile: p.tile, end }, power || undefined);
         return;
       }
@@ -506,30 +522,36 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
         ];
 
   const onQuit = () => {
-    if (rv.watching) return room.leave();
-    Alert.alert('Leave this game?', 'A bot will play your tiles.', [
-      { text: 'Stay', style: 'cancel' },
-      { text: 'Leave', style: 'destructive', onPress: room.leave },
-    ]);
+    if (rv.watching || practice) return room.leave();
+    confirm({
+      title: 'Leave this game?',
+      message: 'A bot will play your tiles.',
+      cancel: 'Stay',
+      choices: [{ text: 'Leave', primary: true, onPress: room.leave }],
+    });
   };
   const onWatch = () =>
-    Alert.alert('Watch instead?', 'A bot will play your tiles, and anyone watching can take your seat.', [
-      { text: 'Keep playing', style: 'cancel' },
-      { text: 'Watch', onPress: () => void run(room.watch()) },
-    ]);
+    confirm({
+      title: 'Watch instead?',
+      message: 'A bot will play your tiles, and anyone watching can take your seat.',
+      cancel: 'Keep playing',
+      choices: [{ text: 'Watch', primary: true, onPress: () => void run(room.watch()) }],
+    });
   const onTakeSeat = rv.watching ? (seat: number) => void run(room.seat(seat)) : undefined;
   const hostKick = (slot: number, name: string) =>
     rv.isHost &&
-    Alert.alert(`Remove ${name}?`, 'They can come back with the code.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => void run(room.kick(slot)) },
-    ]);
+    confirm({
+      title: `Remove ${name}?`,
+      message: 'They can come back with the code.',
+      choices: [{ text: 'Remove', primary: true, onPress: () => void run(room.kick(slot)) }],
+    });
   const askPeek = (seat: number) => {
     const bot = bots[seat];
-    Alert.alert(bot ? `Watch ${names[seat]}'s tiles?` : `Ask to watch ${names[seat]}'s tiles?`, bot ? undefined : 'They can say yes or no.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: bot ? 'Watch' : 'Ask', onPress: () => void run(room.peekAsk(seat)) },
-    ]);
+    confirm({
+      title: bot ? `Watch ${names[seat]}'s tiles?` : `Ask to watch ${names[seat]}'s tiles?`,
+      message: bot ? undefined : 'They can say yes or no.',
+      choices: [{ text: bot ? 'Watch' : 'Ask', primary: true, onPress: () => void run(room.peekAsk(seat)) }],
+    });
   };
 
   const waiting = rv.watching || (rv.you !== null && rv.ready.includes(rv.you));
@@ -541,16 +563,17 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
       : null;
 
   return (
-    <View style={[styles.game, { paddingTop: insets.top }]}>
+    <View style={styles.game}>
       {/* Top bar: leave, scores, room and round, sound. */}
-      <View style={styles.topbar}>
+      <View style={[styles.topbar, { paddingTop: insets.top + 6 }]}>
+        <Texture source={TEX.walnut} />
         <View style={styles.row}>
           <LinkBtn title="← Leave" onPress={onQuit} />
-          {!rv.watching && <LinkBtn title="👁" onPress={onWatch} style={{ marginLeft: 14 }} />}
+          {!rv.watching && !practice && <LinkBtn title="👁" onPress={onWatch} style={{ marginLeft: 14 }} />}
         </View>
         <Pressable style={styles.scores} onPress={() => setSheet(true)}>
           {[view.yourTeam, 1 - view.yourTeam].map((side) => (
-            <View key={side} style={[styles.score, side === view.yourTeam && styles.scoreMine]}>
+            <View key={side} style={styles.score}>
               <Text style={styles.scoreName} numberOfLines={1}>
                 {sideLabel(side)}
               </Text>
@@ -559,7 +582,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
           ))}
           <View style={styles.score}>
             <Text style={styles.scoreName}>to</Text>
-            <Text style={[styles.scoreValue, { color: C.creamDim }]}>{view.targetScore}</Text>
+            <Text style={styles.scoreValue}>{view.targetScore}</Text>
           </View>
         </Pressable>
         <View style={[styles.row, { gap: 10 }]}>
@@ -572,8 +595,25 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
 
       {/* The table. */}
       <View style={styles.table}>
+        {/* Felt in a walnut rim, a brass line where they meet, a brass stud on each corner. */}
+        <Texture source={TEX.walnut} />
+        <Texture source={TEX.felt} inset={RIM} radius={14} />
+        <View style={styles.feltEdge} pointerEvents="none" />
+        {STUDS.map((at, i) => (
+          <View key={i} style={[styles.stud, at]} pointerEvents="none" />
+        ))}
         <View style={styles.boardArea}>
-          <Board line={table.line} ghosts={ghosts} hotEnd={drag?.hot ?? null} onPickEnd={onPickEnd} api={board} />
+          <Board
+            line={table.line}
+            ghosts={ghosts}
+            hotEnd={drag?.hot ?? null}
+            onPickEnd={onPickEnd}
+            api={board}
+            me={me}
+            players={players}
+            names={names.map((n, i) => (i === me && !watching ? 'You' : n))}
+            shake={shake}
+          />
         </View>
         {around.map(({ player, pos }) => (
           <Seat
@@ -617,6 +657,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
 
       {/* You: reactions, what's going on, your hand. */}
       <View style={[styles.me, myTurn && styles.meActive, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+        <Texture source={TEX.walnut} />
         {bubbles[me] && (
           <View style={styles.meBubble} pointerEvents="none">
             <Text style={styles.bubbleText}>{bubbles[me].text}</Text>
@@ -635,11 +676,12 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
               waiting={waiting}
               waitingFor={waitingFor}
               onNext={room.ready}
-              onLobby={rv.isHost ? () => void run(room.lobby()) : undefined}
-              onStartNow={rv.isHost ? () => void run(room.again()) : undefined}
+              onLobby={rv.isHost && !practice ? () => void run(room.lobby()) : undefined}
+              onStartNow={rv.isHost && !practice ? () => void run(room.again()) : undefined}
               onQuit={onQuit}
               bots={bots}
               onTakeSeat={onTakeSeat}
+              replaying={replayed !== null}
             />
             {replaySteps > 0 && (goStep || replayed) && (
               <View style={styles.replayBar}>
@@ -656,7 +698,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
         {watching && (
           <View style={styles.watchBar}>
             <Text style={styles.watchBarText}>
-              👁 You're watching
+              👁 You’re watching
               {rv.peek ? (rv.peek.asking ? ` · asking ${names[rv.peek.seat]}…` : ` · ${names[rv.peek.seat]}'s tiles`) : ''}
             </Text>
             {rv.peek && <LinkBtn title="Stop" onPress={() => void room.peekStop()} />}
@@ -693,7 +735,7 @@ export function GameScreen({ room, view: rv, onError }: { room: RoomApi; view: R
         <View style={styles.timerTrack}>
           {myTurn && clockFor(me) && <Countdown key={clockFor(me)!.key} total={clockFor(me)!.total} left={clockFor(me)!.left} />}
         </View>
-        <View ref={handBox} style={[styles.hand, { minHeight: tileW * 2 + 8 }]} onLayout={measureHand}>
+        <View ref={handBox} style={[styles.hand, { minHeight: tileW * 2 + 18 }]} onLayout={measureHand}>
           {watching &&
             !roundOver &&
             hand.length === 0 &&
@@ -817,7 +859,7 @@ const HandTile = memo(function HandTile({
 
 /** The tile's face; when `flipId` changes it spins half a turn on the spot (its ends were just swapped). */
 function FlipFace({ face, width, flipId }: { face: Tile; width: number; flipId: number }) {
-  const spin = useRef(new Animated.Value(1)).current;
+  const spin = useState(() => new Animated.Value(1))[0];
   useEffect(() => {
     if (!flipId) return;
     spin.setValue(0);
@@ -825,7 +867,7 @@ function FlipFace({ face, width, flipId }: { face: Tile; width: number; flipId: 
       toValue: 1,
       duration: 360,
       easing: Easing.bezier(0.3, 0.9, 0.35, 1.08),
-      useNativeDriver: true,
+      useNativeDriver: NATIVE,
     }).start();
   }, [flipId, spin]);
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['-180deg', '0deg'] });
@@ -840,7 +882,7 @@ function FlipFace({ face, width, flipId }: { face: Tile; width: number; flipId: 
 function Countdown({ total, left, thin }: { total: number; left: number; thin?: boolean }) {
   const k = useRef(new Animated.Value(Math.max(0, Math.min(1, left / total)))).current;
   useEffect(() => {
-    const a = Animated.timing(k, { toValue: 0, duration: Math.max(0, left), easing: Easing.linear, useNativeDriver: true });
+    const a = Animated.timing(k, { toValue: 0, duration: Math.max(0, left), easing: Easing.linear, useNativeDriver: NATIVE });
     a.start();
     return () => a.stop();
   }, [k, left]);
@@ -851,6 +893,11 @@ function Countdown({ total, left, thin }: { total: number; left: number; thin?: 
   );
 }
 
+/**
+ * Another player, the way the website shows them on a phone: a small name box and their tiles
+ * face down (standing in a row at the top, lying in a column at the sides), the count beside them.
+ * Once the round is over the tiles turn face up.
+ */
 function Seat({
   pos,
   name,
@@ -880,45 +927,37 @@ function Seat({
   onLongPress?: () => void;
   onPeek?: () => void;
 }) {
+  const side = pos !== 'top';
   const place = pos === 'top' ? styles.seatTop : pos === 'left' ? styles.seatLeft : styles.seatRight;
+  const tiles: (Tile | null)[] = revealed ?? Array.from({ length: count }, () => null);
+  const shown = revealed ? handPips(revealed) : count;
   return (
-    <View style={[styles.seat, place]} pointerEvents="box-none">
-      <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, active && styles.plateActive, offline && { opacity: 0.55 }]}>
-        <View style={styles.row}>
-          {winner && <Text style={styles.star}>★ </Text>}
+    <View style={place} pointerEvents="box-none">
+      <View style={[styles.seat, side ? styles.seatColumn : styles.seatRow, offline && { opacity: 0.55 }]}>
+        <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, active && styles.plateActive, winner && styles.plateWinner]}>
           <Text style={styles.plateName} numberOfLines={1}>
+            {winner ? '★ ' : ''}
             {name}
           </Text>
-          {bot && <Tag text="bot" dim />}
-          {onPeek && (
-            <Pressable onPress={onPeek} hitSlop={8} style={{ marginLeft: 5 }}>
-              <Text style={styles.eye}>👁</Text>
-            </Pressable>
-          )}
-        </View>
-        {offline && <Text style={styles.offline}>offline</Text>}
-        {revealed ? (
-          <View style={styles.revealed}>
-            {revealed.length === 0 ? (
-              <Text style={styles.out}>out!</Text>
-            ) : (
-              <>
-                {revealed.map((t) => (
-                  <TileImage key={tileKey(t)} top={t[0]} bottom={t[1]} width={11} />
-                ))}
-                <Text style={styles.seatPips}>{handPips(revealed)}</Text>
-              </>
+          <View style={[styles.row, { gap: 4, minHeight: 16 }]}>
+            {bot && <Tag text="bot" dim />}
+            {offline && <Text style={styles.offline}>offline</Text>}
+            {active && <Text style={styles.thinking}>···</Text>}
+            {onPeek && (
+              <Pressable onPress={onPeek} hitSlop={10}>
+                <Text style={styles.eye}>👁</Text>
+              </Pressable>
             )}
           </View>
+          {clock && <Countdown key={clock.key} total={clock.total} left={clock.left} thin />}
+        </Pressable>
+        {revealed && revealed.length === 0 ? (
+          <Text style={styles.out}>out!</Text>
         ) : (
-          <View style={[styles.row, { marginTop: 3 }]}>
-            <TileImage back width={8} />
-            <Text style={styles.count}> {count}</Text>
-            {active && <Text style={styles.thinking}> ···</Text>}
-          </View>
+          <TileRow tiles={tiles} size={side ? 24 : 22} flat={side} />
         )}
-        {clock && <Countdown key={clock.key} total={clock.total} left={clock.left} thin />}
-      </Pressable>
+        {!(revealed && revealed.length === 0) && <Text style={[styles.count, revealed && styles.seatPips]}>{shown}</Text>}
+      </View>
       {passed && <Text style={styles.passBubble}>Pass</Text>}
       {bubble && (
         <View style={styles.bubble} pointerEvents="none">
@@ -949,11 +988,12 @@ function PeekEye({ peekers, onStop }: { peekers: { slot: number; name: string }[
     <Pressable
       style={styles.peekEye}
       onPress={() =>
-        Alert.alert(
-          'Watching your tiles',
-          peekers.map((p) => p.name).join(', '),
-          [...peekers.slice(0, 2).map((p) => ({ text: `Stop ${p.name}`, onPress: () => onStop(p.slot) })), { text: 'OK', style: 'cancel' as const }],
-        )
+        confirm({
+          title: 'Watching your tiles',
+          message: peekers.map((p) => p.name).join(', '),
+          cancel: 'OK',
+          choices: peekers.map((p) => ({ text: `Stop ${p.name}`, onPress: () => onStop(p.slot) })),
+        })
       }
     >
       <Text style={styles.peekEyeText}>👁 {peekers.length === 1 ? peekers[0]!.name : peekers.length}</Text>
@@ -961,63 +1001,114 @@ function PeekEye({ peekers, onStop }: { peekers: { slot: number; name: string }[
   );
 }
 
+/** Animations run on the phone's own animation thread; the browser copy has none. */
+const NATIVE = Platform.OS !== 'web';
+/** The table's walnut rim, as wide as the website's on a phone. */
+const RIM = 6;
+const STUD = 6;
+const STUD_AT = 5 - STUD / 2;
+const STUDS = [
+  { top: STUD_AT, left: STUD_AT },
+  { top: STUD_AT, right: STUD_AT },
+  { bottom: STUD_AT, left: STUD_AT },
+  { bottom: STUD_AT, right: STUD_AT },
+];
+
 const styles = StyleSheet.create({
-  game: { flex: 1, backgroundColor: C.walnut1, userSelect: 'none' },
+  game: { flex: 1, userSelect: 'none' },
   row: { flexDirection: 'row', alignItems: 'center' },
   topbar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingBottom: 6,
+    backgroundColor: C.walnut2,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(216,180,106,0.45)',
+    boxShadow: 'inset 0 -4px 6px rgba(0,0,0,0.3), 0 4px 14px rgba(0,0,0,0.45)',
+    zIndex: 2,
   },
   scores: { flexDirection: 'row', gap: 4 },
+  // A score chip, the website's: the name small and uppercase, the number in the serif beside it.
   score: {
-    alignItems: 'center',
-    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+    paddingHorizontal: 9,
     paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    minWidth: 44,
-    maxWidth: 96,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.3)',
+    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.4)',
+    maxWidth: 110,
   },
-  scoreMine: { borderWidth: 1, borderColor: C.brassLo },
-  scoreName: { color: C.creamDim, fontSize: 11 },
-  scoreValue: { color: C.brassHi, fontSize: 17, fontWeight: '700' },
+  scoreName: { color: C.creamDim, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.9, flexShrink: 1 },
+  scoreValue: { color: C.brassHi, fontSize: 19, fontFamily: F.serif },
   round: { color: C.creamDim, fontSize: 13, fontWeight: '600' },
   icon: { fontSize: 18 },
   table: {
     flex: 1,
-    marginHorizontal: 6,
-    borderRadius: 18,
+    margin: 6,
+    borderRadius: 14 + RIM,
     backgroundColor: C.felt2,
-    borderWidth: 3,
-    borderColor: C.walnut3,
     overflow: 'hidden',
+    boxShadow: '0 0 0 1px #140b05, 0 10px 24px rgba(0,0,0,0.55)',
   },
-  boardArea: { position: 'absolute', top: 58, bottom: 8, left: 6, right: 6 },
-  seat: { position: 'absolute', alignItems: 'center' },
-  seatTop: { top: 6, left: 0, right: 0 },
-  // On a phone the players on your left and right sit in the top corners, so they never cover the line.
-  seatLeft: { left: 6, top: 6, maxWidth: '33%', alignItems: 'flex-start' },
-  seatRight: { right: 6, top: 6, maxWidth: '33%', alignItems: 'flex-end' },
-  plate: {
-    backgroundColor: 'rgba(26,15,8,0.82)',
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+  feltEdge: {
+    position: 'absolute',
+    top: RIM,
+    left: RIM,
+    right: RIM,
+    bottom: RIM,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(216,180,106,0.55)',
+    boxShadow: 'inset 0 6px 24px rgba(0,0,0,0.55)',
+  },
+  stud: {
+    position: 'absolute',
+    width: STUD,
+    height: STUD,
+    borderRadius: STUD / 2,
+    backgroundColor: '#d9b46a',
     borderWidth: 1,
-    borderColor: 'rgba(216,180,106,0.3)',
-    maxWidth: 118,
+    borderColor: '#6b4a18',
+  },
+  // The board takes the whole table, below the top player's strip; the side players sit over its edges.
+  boardArea: { position: 'absolute', top: 66 + RIM, bottom: 4 + RIM, left: 2 + RIM, right: 2 + RIM },
+  seatTop: { position: 'absolute', top: 3 + RIM, left: 0, right: 0, alignItems: 'center' },
+  seatLeft: { position: 'absolute', left: 2 + RIM, top: 66 + RIM, bottom: 4 + RIM, justifyContent: 'center', alignItems: 'flex-start' },
+  seatRight: { position: 'absolute', right: 2 + RIM, top: 66 + RIM, bottom: 4 + RIM, justifyContent: 'center', alignItems: 'flex-end' },
+  seat: {
+    alignItems: 'center',
+    gap: 4,
+    padding: 4,
+    borderRadius: 10,
+    backgroundColor: 'rgba(12,28,20,0.6)',
+  },
+  seatRow: { flexDirection: 'row' },
+  seatColumn: { flexDirection: 'column' },
+  plate: {
+    width: 62,
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.35)',
   },
   plateActive: { borderColor: C.brassHi, borderWidth: 2 },
-  plateName: { color: C.cream, fontWeight: '700', fontSize: 13, flexShrink: 1 },
+  plateWinner: { borderColor: C.brassHi },
+  plateName: { color: C.cream, fontWeight: '700', fontSize: 12, maxWidth: 56 },
   offline: { color: C.danger, fontSize: 10 },
   count: { color: C.creamDim, fontSize: 12, fontWeight: '600' },
   thinking: { color: C.brassHi, fontWeight: '900' },
   revealed: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginTop: 4, alignItems: 'center', maxWidth: 110 },
   out: { color: C.ok, fontWeight: '700' },
-  seatPips: { color: C.brassHi, fontWeight: '700', marginLeft: 4 },
+  seatPips: { color: C.brassHi, fontFamily: F.serif, fontSize: 15, marginLeft: 4 },
   star: { color: C.brassHi, fontWeight: '900' },
   passBubble: {
     marginTop: 4,
@@ -1027,7 +1118,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: 8,
     paddingVertical: 2,
-    fontWeight: '700',
+    fontFamily: F.serif,
   },
   bubble: {
     marginTop: 4,
@@ -1038,17 +1129,18 @@ const styles = StyleSheet.create({
     maxWidth: 170,
   },
   bubbleText: { color: C.walnut0, fontWeight: '600' },
-  boneyard: { position: 'absolute', right: 10, bottom: 10, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  boneyard: { position: 'absolute', right: 8 + RIM, bottom: 8 + RIM, flexDirection: 'row', alignItems: 'center', gap: 4 },
   boneyardText: { color: C.creamDim, fontWeight: '700' },
-  watchStrip: { position: 'absolute', left: 8, bottom: 8, maxWidth: '60%' },
+  watchStrip: { position: 'absolute', left: 6 + RIM, bottom: 6 + RIM, maxWidth: '60%' },
   watchText: { color: 'rgba(244,234,211,0.6)', fontSize: 11 },
   watchBubble: { color: C.cream, fontSize: 12 },
   me: {
     paddingHorizontal: 8,
     paddingTop: 6,
-    backgroundColor: C.walnut1,
+    backgroundColor: C.walnut2,
     borderTopWidth: 2,
-    borderTopColor: 'transparent',
+    borderTopColor: 'rgba(216,180,106,0.45)',
+    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.28), 0 -6px 18px rgba(0,0,0,0.45)',
   },
   meActive: { borderTopColor: C.brass },
   meBubble: {
@@ -1063,7 +1155,7 @@ const styles = StyleSheet.create({
     zIndex: 5,
   },
   meBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 34 },
-  meName: { color: C.cream, fontWeight: '700', fontSize: 15, flexShrink: 1 },
+  meName: { color: C.cream, fontFamily: F.serif, fontSize: 17, flexShrink: 1 },
   eye: { fontSize: 15 },
   passMe: { color: C.walnut0, backgroundColor: C.creamDim, borderRadius: 8, overflow: 'hidden', paddingHorizontal: 8, fontWeight: '700' },
   reactBtn: { padding: 2 },
@@ -1071,11 +1163,23 @@ const styles = StyleSheet.create({
   timerTrack: { height: 4, marginVertical: 4 },
   countTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.3)', overflow: 'hidden', marginTop: 3 },
   countFill: { flex: 1, backgroundColor: C.brass, transformOrigin: 'left' },
-  hand: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: HAND_GAP, paddingTop: 6 },
+  // Your tiles lie in a little felt tray set into the wood.
+  hand: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+    gap: HAND_GAP,
+    paddingTop: 12,
+    paddingBottom: 6,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    backgroundColor: '#0a2d1f',
+    boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.6), 0 1px 0 rgba(255,220,170,0.12)',
+  },
   handTile: { borderRadius: 6 },
   playable: { transform: [{ translateY: -6 }] },
   selectedTile: { transform: [{ translateY: -12 }], borderWidth: 2, borderColor: C.brassHi, borderRadius: 7 },
-  pips: { color: C.cream, fontWeight: '800', fontSize: 18, marginLeft: 8, alignSelf: 'center' },
+  pips: { color: C.cream, fontFamily: F.serif, fontSize: 20, marginLeft: 8, alignSelf: 'center' },
   dragTile: { position: 'absolute', left: 0, top: 0, zIndex: 50, elevation: 10 },
   roundPop: { position: 'absolute', left: 8, right: 8, bottom: '100%', marginBottom: 10, zIndex: 10 },
   replayBar: {

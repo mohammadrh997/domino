@@ -2,6 +2,7 @@
   "expo": {
     "name": "Domino",
     "slug": "domino",
+    "scheme": "domino",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -13,6 +14,22 @@
     },
     "android": {
       "package": "com.dominofriends.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "https",
+              "host": "domino-p60p.onrender.com",
+              "pathPrefix": "/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#134d35",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -23,7 +40,8 @@
     },
     "plugins": [
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      "expo-font"
     ]
   }
 }
