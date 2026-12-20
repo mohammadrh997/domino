@@ -61,6 +61,11 @@ function audio(): AudioContext | null {
   }
 }
 
+/** Make sure the sound is running, from inside a touch (phones only let it start then). */
+export function wakeSound() {
+  if (!muted) audio();
+}
+
 /** Voice chat on or off: keep the game sounds awake while it's on. */
 export function setKeepAwake(on: boolean) {
   keepAwake = on;

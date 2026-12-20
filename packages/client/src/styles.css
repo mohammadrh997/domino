@@ -1666,8 +1666,10 @@ button {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 .hand-tile svg {
+  -webkit-user-drag: none;
   width: 100%;
   height: auto;
   display: block;

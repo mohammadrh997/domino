@@ -14,7 +14,7 @@ import {
 } from '@domino/engine';
 import { Board, SLAM_LAND_MS, type Ghost } from '../board/Board';
 import { TileBack, TileFace, TileSvg } from '../board/TileFace';
-import { sfx } from '../sound';
+import { sfx, wakeSound } from '../sound';
 import type { GameController, SeatVoiceUi } from './controller';
 import { RoundCard, ScoreSheet } from './RoundOverlay';
 import { COUNT_MS, REVEAL_PAUSE_MS, useGameSounds, useMuted } from './useGameSounds';
@@ -218,6 +218,21 @@ export function Game({ c }: { c: GameController }) {
     null,
   );
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // iPhone and iPad: a finger resting on a tile starts Safari's own long press (the drag-and-drop
+  // lift, the magnifier), which cancels the touch before the tile can turn. Stopping the touch's
+  // default keeps it ours; the pointer events that tap, drag and turn the tile still arrive.
+  const handRef = useRef<HTMLDivElement>(null);
+  const watchingRef = useRef(watching);
+  watchingRef.current = watching;
+  useEffect(() => {
+    const el = handRef.current;
+    if (!el) return;
+    const onStart = (e: TouchEvent) => {
+      if (!watchingRef.current && (e.target as Element | null)?.closest('.hand-tile')) e.preventDefault();
+    };
+    el.addEventListener('touchstart', onStart, { passive: false });
+    return () => el.removeEventListener('touchstart', onStart);
+  }, []);
   /** Where the finger last came to rest while a lifted tile is over your hand. */
   const stillAt = useRef({ x: 0, y: 0 });
   // The finger's position and the floating tile are handled outside React: a move is one style change.
@@ -502,6 +517,9 @@ export function Game({ c }: { c: GameController }) {
     const key = tileKey(t);
     press.current = { key, tile: t, x: e.clientX, y: e.clientY, dragging: false };
     trail.current = [];
+    // Wake the sound now, while the finger is down: iPhones only let it start on a touch, and the
+    // flip's clack comes from a timer a moment later.
+    wakeSound();
     startHold(key);
     const move = (ev: PointerEvent) => handlers.current.move(ev);
 
@@ -945,7 +963,7 @@ export function Game({ c }: { c: GameController }) {
             <TimerBar key={`${turnKey}:${c.turnTotalMs}`} totalMs={c.turnTotalMs} remainingMs={c.turnRemainingMs} />
           )}
         </div>
-        <div className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
+        <div ref={handRef} className={`hand ${settling ? 'hand-settling' : ''} ${watching ? 'hand-watching' : ''}`}>
           {watching &&
             !roundOver &&
             hand.length === 0 &&
