@@ -1,0 +1,21 @@
+/** The same colours as the website: walnut, green felt, brass and cream. */
+export const C = {
+  walnut0: '#1a0f08',
+  walnut1: '#2b190d',
+  walnut2: '#3f2614',
+  walnut3: '#5b391e',
+  felt1: '#1d6a4a',
+  felt2: '#134d35',
+  felt3: '#0b3424',
+  brass: '#d8b46a',
+  brassHi: '#f1d79a',
+  brassLo: '#9c7a3a',
+  cream: '#f4ead3',
+  creamDim: '#c9b896',
+  danger: '#ff7b6b',
+  ok: '#8fdc9c',
+  tileFace: '#f3ead6',
+  tileEdge: '#c3b48f',
+  pip: '#1c1f1e',
+  back: '#74202f',
+};

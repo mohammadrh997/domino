@@ -3,3 +3,5 @@
 .git
 .env
 *.log
+# The phone app is built separately (Expo); the server image does not need it.
+mobile
