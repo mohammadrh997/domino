@@ -31,6 +31,8 @@ interface Props {
   names: string[];
   /** A tile slammed down, this hard (0–1; a new id for each slam): the tiles right around it get knocked. */
   shake: { id: number; power: number } | null;
+  /** Screen points on the left and on the right kept free of tiles: the side players sit there. */
+  sideGuard?: number;
 }
 
 /**
@@ -266,7 +268,7 @@ function Pulse({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names, shake }: Props) {
+export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names, shake, sideGuard = 0 }: Props) {
   const [size, setSize] = useState({ w: 360, h: 480 });
   const box = useRef<ComponentRef<typeof View>>(null);
   const origin = useRef({ x: 0, y: 0 });
@@ -279,9 +281,17 @@ export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names
   // On a phone held upright the line runs top to bottom (the board is turned a quarter), like the website.
   const portrait = size.h > size.w * 0.75;
   const aspect = portrait ? size.h / size.w : size.w / size.h;
+  // How much of the view's width the tiles may use, with the side players' strips kept clear. Across
+  // the screen is the table's height when it's turned (upright) and its width when it isn't.
+  const usable = Math.max(0.5, (size.w - 2 * sideGuard) / size.w);
+  const spanX = portrait ? 1 : usable;
+  const spanY = portrait ? usable : 1;
+  // The rows are as long as the room between the side players allows (upright: long rows down the
+  // screen, so the line doesn't stack up sideways into them and make the whole board zoom out).
+  const fitAspect = portrait ? size.h / (size.w * usable) : (size.w * usable) / size.h;
   const halfWidth = portrait
-    ? Math.max(5, Math.min(8, Math.round(aspect * 3.7)))
-    : Math.max(5, Math.min(10, Math.round(aspect * 6)));
+    ? Math.max(5, Math.min(8, Math.round(fitAspect * 3.7)))
+    : Math.max(5, Math.min(10, Math.round(fitAspect * 6)));
 
   const positions = useMemo(() => layoutLine(line, halfWidth), [line, halfWidth]);
   const ghostPositions = useMemo(
@@ -305,8 +315,9 @@ export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names
   const was = placed.current;
   const ghostOff = ghostPositions.some(({ pos }) => {
     const r = rectOf(pos);
-    const vh = was.w / aspect;
-    return r.x0 < was.x - was.w / 2 || r.x1 > was.x + was.w / 2 || r.y0 < was.y - vh / 2 || r.y1 > was.y + vh / 2;
+    const vw = was.w * spanX;
+    const vh = (was.w / aspect) * spanY;
+    return r.x0 < was.x - vw / 2 || r.x1 > was.x + vw / 2 || r.y0 < was.y - vh / 2 || r.y1 > was.y + vh / 2;
   });
   const b = boundsOf(ghostOff ? [...positions, ...ghostPositions.map((g) => g.pos)] : positions);
   const fresh = round !== prev.round || !round || halfWidth !== prev.halfWidth;
@@ -321,12 +332,16 @@ export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names
   };
   const r = reach.current;
   const pad = 1;
-  let target = Math.max(2 * halfWidth + 4, 2 * (r.x + pad));
-  target = Math.max(target, Math.max(target / aspect, 2 * (r.y + pad)) * aspect);
+  // Big enough for everything played this round (the view is centred on it, so its own size counts,
+  // not how far it reaches from the first tile).
+  const spanW = r.box.x1 - r.box.x0;
+  const spanH = r.box.y1 - r.box.y0;
+  let target = Math.max(2 * halfWidth + 4, (spanW + 2 * pad) / spanX);
+  target = Math.max(target, ((spanH + 2 * pad) * aspect) / spanY);
   {
     const middle = { x: (r.box.x0 + r.box.x1) / 2, y: (r.box.y0 + r.box.y1) / 2 };
-    const vw = target;
-    const vh = target / aspect;
+    const vw = target * spanX;
+    const vh = (target / aspect) * spanY;
     const edge = 0.5;
     const offCentre = Math.abs(middle.x - was.x) > vw * 0.08 || Math.abs(middle.y - was.y) > vh * 0.08;
     const tooClose =
@@ -369,7 +384,7 @@ export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names
   }));
 
   // ---- The camera: zooming out and sliding over glide instead of jumping (a new round just snaps) ----
-  const shape = `${halfWidth}:${aspect}:${line.length === 0}`;
+  const shape = `${halfWidth}:${aspect}:${usable}:${line.length === 0}`;
   const camK = useState(() => new Animated.Value(1))[0];
   const camX = useState(() => new Animated.Value(0))[0];
   const camY = useState(() => new Animated.Value(0))[0];

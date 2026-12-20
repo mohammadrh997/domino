@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
 import { useFonts } from 'expo-font';
 // Just the two styles the website uses: the package's main entry would pack in every weight.
 import { PlayfairDisplay_700Bold } from '@expo-google-fonts/playfair-display/700Bold';
@@ -10,6 +11,7 @@ import { ConfirmHost } from './confirm';
 import { GameScreen } from './Game';
 import { Home } from './Home';
 import { connect, useRoom } from './net';
+import { useVoice } from './voice/useVoice';
 import { RoomLobby } from './RoomLobby';
 import { useInviteCode } from './invite';
 import { usePractice, type PracticeSettings } from './practice';
@@ -34,6 +36,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
+      {/* Shown outside a game; the game screen hides both bars while it's up. */}
+      <NavigationBar hidden={false} />
       <ConfirmHost />
       {boot && (fontsLoaded || fontError) ? (
         <Main
@@ -71,6 +75,7 @@ function Main({
 }) {
   const insets = useSafeAreaInsets();
   const room = useRoom();
+  const voice = useVoice(room.view, room.status);
   const [busy, setBusy] = useState(false);
   /** A practice game against bots (a new number starts a new one). */
   const [practice, setPractice] = useState<{ id: number; settings: PracticeSettings } | null>(null);
@@ -82,6 +87,13 @@ function Main({
     clearTimeout(errorTimer.current);
     errorTimer.current = setTimeout(() => setError(null), 4000);
   }, []);
+
+  useEffect(() => {
+    // A message for the problem the mic just had (the same as the room's notices below).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (voice.problem === 'denied') showError('The microphone is blocked. Allow it for Domino in the phone’s settings to use voice chat.');
+    else if (voice.problem === 'no-mic') showError('No microphone found, so voice chat is off.');
+  }, [voice.problem, showError]);
 
   useEffect(() => {
     if (!room.notice) return;
@@ -122,9 +134,9 @@ function Main({
   } else if (room.view) {
     screen =
       room.view.phase === 'game' && room.view.game ? (
-        <GameScreen room={room} view={room.view} onError={showError} />
+        <GameScreen room={room} view={room.view} onError={showError} voice={voice} />
       ) : (
-        <RoomLobby room={room} view={room.view} server={server} onError={showError} />
+        <RoomLobby room={room} view={room.view} server={server} onError={showError} voice={voice} />
       );
   } else {
     screen = (

@@ -1,3 +1,5 @@
+import { SeatMic, seatVoices, VoiceButtons } from './VoiceButtons';
+import { mySlot, type VoiceApi } from './voice/useVoice';
 import { useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -12,7 +14,20 @@ import { Btn, Card, LinkBtn, Segmented, Tag, Texture, styles as ui } from './ui'
 const levelName = (l: string) => l[0]!.toUpperCase() + l.slice(1);
 
 /** The room before the game, laid out like the website: share the link, pick a seat at the table, the host sets up and starts. */
-export function RoomLobby({ room, view, server, onError }: { room: RoomApi; view: RoomView; server: string; onError: (e: string) => void }) {
+export function RoomLobby({
+  room,
+  view,
+  server,
+  onError,
+  voice,
+}: {
+  room: RoomApi;
+  view: RoomView;
+  server: string;
+  onError: (e: string) => void;
+  voice: VoiceApi;
+}) {
+  const voices = seatVoices(voice, view);
   const insets = useSafeAreaInsets();
   const [copied, setCopied] = useState(false);
   const teams = view.mode === 'block4';
@@ -80,6 +95,7 @@ export function RoomLobby({ room, view, server, onError }: { room: RoomApi; view
           <Text style={styles.name} numberOfLines={1}>
             {s.name}
           </Text>
+          {voices[s.seat] && <SeatMic voice={voices[s.seat]!} onToggle={() => voice.toggleSilence(s.seat)} />}
         </View>
         {(s.isYou || partner || s.isHost) && (
           <View style={styles.tags}>
@@ -182,6 +198,7 @@ export function RoomLobby({ room, view, server, onError }: { room: RoomApi; view
                 </Text>
                 {w.isYou && <Tag text="you" />}
                 {w.isHost && <Tag text="host" dim />}
+                {voices[w.slot] && <SeatMic voice={voices[w.slot]!} onToggle={() => voice.toggleSilence(w.slot)} />}
                 {!w.isYou && hostMenu(w.slot, w.name, w.hostMuted)}
               </View>
             ))}
@@ -196,6 +213,7 @@ export function RoomLobby({ room, view, server, onError }: { room: RoomApi; view
             <Text style={[styles.hint, styles.center]}>You’re watching. Tap “Sit here” on an open seat to play.</Text>
           )}
         </View>
+        <VoiceButtons v={voice} slot={mySlot(view)} labelled style={styles.voice} />
         <Text style={[styles.hint, styles.center]}>
           {empty > 0 ? `Bots fill ${empty === 1 ? 'the open seat' : `the ${empty} open seats`}. ` : 'Everyone is here! '}
           {teams ? 'Partners sit across from each other.' : ''}
@@ -246,6 +264,7 @@ export function RoomLobby({ room, view, server, onError }: { room: RoomApi; view
 }
 
 const styles = StyleSheet.create({
+  voice: { justifyContent: 'center', marginTop: 12 },
   page: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   center: { textAlign: 'center' },

@@ -14,6 +14,8 @@ import {
   type PanResponderGestureState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
 import {
   handPips,
   openEnds,
@@ -37,6 +39,10 @@ import { RoundCard, ScoreSheet } from './RoundCard';
 import { sfx, useMuted } from './sound';
 import { TileImage, TileRow } from './Tile';
 import { confirm } from './confirm';
+import { EyeIcon, SheetIcon, SpeakerIcon } from './icons';
+import { SeatMic, seatVoices, VoiceButtons, type SeatVoice } from './VoiceButtons';
+import { mySlot, type VoiceApi } from './voice/useVoice';
+import { setLite, useLite } from './lite';
 import { C, F, TEX } from './theme';
 import { Btn, LinkBtn, Tag, Texture } from './ui';
 
@@ -97,15 +103,26 @@ export function GameScreen({
   view: rv,
   onError,
   practice = false,
+  voice,
 }: {
   room: RoomApi;
   view: RoomView;
   onError: (e: string) => void;
   /** Against bots on this phone: leave straight away, nobody to watch or wait for. */
   practice?: boolean;
+  /** Voice chat (none in practice). */
+  voice?: VoiceApi;
 }) {
   const insets = useSafeAreaInsets();
-  const { width: screenW } = useWindowDimensions();
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  /** The phone turned on its side: the website's sideways layout. */
+  const wide = screenW > screenH;
+  const lite = useLite();
+  /** The bar with your hand, measured: the emoji palette opens just above it. */
+  const [meH, setMeH] = useState(0);
+  /** How wide the side players' plates are: the board keeps its tiles out from under them. */
+  const [sideW, setSideW] = useState<Record<string, number>>({});
+  const sideGuard = Math.max(0, ...Object.values(sideW)) + (wide ? 10 : 4);
   const serverGame = rv.game!;
   // Your own move shows at once; the server's answer replaces it (or puts the tile back) a moment later.
   const [predicted, setPredicted] = useState<{ base: PlayerView; view: PlayerView } | null>(null);
@@ -354,7 +371,7 @@ export function GameScreen({
   }
 
   // ---- Holding and dragging a tile ----
-  const tileW = Math.min(46, (screenW - 32 - HAND_GAP * Math.max(0, hand.length - 1)) / Math.max(hand.length, 7));
+  const tileW = wide ? 30 : Math.min(46, (screenW - 32 - HAND_GAP * Math.max(0, hand.length - 1)) / Math.max(hand.length, 7));
   const board = useRef<BoardApi>(null);
   const handBox = useRef<ComponentRef<typeof View>>(null);
   const handRect = useRef({ x: 0, y: 0, w: 0, h: 0 });
@@ -512,6 +529,7 @@ export function GameScreen({
       : names[side]!;
 
   // Seats around the table. Play passes to the right: the player after you sits on your right.
+  const voices = seatVoices(voice, rv);
   const around: { player: number; pos: 'top' | 'left' | 'right' }[] =
     players === 2
       ? [{ player: (me + 1) % 2, pos: 'top' }]
@@ -563,46 +581,70 @@ export function GameScreen({
       : null;
 
   return (
-    <View style={styles.game}>
-      {/* Top bar: leave, scores, room and round, sound. */}
-      <View style={[styles.topbar, { paddingTop: insets.top + 6 }]}>
+    <View style={[styles.game, { paddingLeft: insets.left, paddingRight: insets.right }]}>
+      {/* Full screen while playing, like the website: Android's bars hide, and come back for a moment
+          when you swipe in from the edge. Leaving the game brings them back. */}
+      <StatusBar hidden />
+      <NavigationBar hidden />
+      {/* Top bar, the website's: leave and watch; the scores; score sheet, sound and lite mode. */}
+      <View style={[styles.topbar, wide && styles.topbarWide, !lite && styles.topbarShadow, { paddingTop: insets.top + (wide ? 2 : 6) }]}>
         <Texture source={TEX.walnut} />
-        <View style={styles.row}>
-          <LinkBtn title="← Leave" onPress={onQuit} />
-          {!rv.watching && !practice && <LinkBtn title="👁" onPress={onWatch} style={{ marginLeft: 14 }} />}
+        <View style={[styles.row, { gap: 14 }]}>
+          <Pressable onPress={onQuit} hitSlop={12} accessibilityLabel="Leave the game">
+            {({ pressed }) => <Text style={[styles.back, pressed && { opacity: 0.6 }]}>←</Text>}
+          </Pressable>
+          {!rv.watching && !practice && (
+            <Pressable onPress={onWatch} hitSlop={10} accessibilityLabel="Watch instead of playing">
+              <EyeIcon color={C.brassHi} />
+            </Pressable>
+          )}
         </View>
-        <Pressable style={styles.scores} onPress={() => setSheet(true)}>
+        <Pressable style={styles.scores} onPress={() => setSheet(true)} accessibilityLabel="Show the score sheet">
           {[view.yourTeam, 1 - view.yourTeam].map((side) => (
-            <View key={side} style={styles.score}>
-              <Text style={styles.scoreName} numberOfLines={1}>
+            <View key={side} style={[styles.score, wide && styles.scoreWide, !lite && styles.scoreShadow]}>
+              <Text style={[styles.scoreName, wide && styles.scoreNameWide]} numberOfLines={1}>
                 {sideLabel(side)}
               </Text>
-              <Text style={styles.scoreValue}>{view.scores[side]}</Text>
+              <Text style={[styles.scoreValue, wide && styles.scoreValueWide]}>{view.scores[side]}</Text>
             </View>
           ))}
-          <View style={styles.score}>
-            <Text style={styles.scoreName}>to</Text>
-            <Text style={styles.scoreValue}>{view.targetScore}</Text>
+          <View style={[styles.score, wide && styles.scoreWide, !lite && styles.scoreShadow]}>
+            <Text style={[styles.scoreName, wide && styles.scoreNameWide]}>to</Text>
+            <Text style={[styles.scoreValue, wide && styles.scoreValueWide]}>{view.targetScore}</Text>
           </View>
         </Pressable>
-        <View style={[styles.row, { gap: 10 }]}>
-          <Text style={styles.round}>R{view.round}</Text>
-          <Pressable onPress={() => setMuted(!muted)} hitSlop={8}>
-            <Text style={styles.icon}>{muted ? '🔇' : '🔊'}</Text>
+        <View style={styles.row}>
+          <Pressable onPress={() => setSheet(true)} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Score sheet">
+            <SheetIcon color={C.cream} />
+          </Pressable>
+          <Pressable onPress={() => setMuted(!muted)} hitSlop={6} style={styles.iconBtn} accessibilityLabel={muted ? 'Turn sound on' : 'Turn sound off'}>
+            <SpeakerIcon off={muted} color={C.cream} />
+          </Pressable>
+          {/* Off: a grey bolt, crossed out. On: a gold bolt on a lit gold disc. */}
+          <Pressable
+            onPress={() => setLite(!lite)}
+            hitSlop={6}
+            style={[styles.iconBtn, lite && styles.liteOn]}
+            accessibilityLabel={lite ? 'Turn lite mode off' : 'Turn lite mode on'}
+          >
+            <Text style={[styles.bolt, !lite && styles.boltOff]}>⚡</Text>
+            {!lite && <View style={styles.boltSlash} pointerEvents="none" />}
           </Pressable>
         </View>
       </View>
 
       {/* The table. */}
-      <View style={styles.table}>
-        {/* Felt in a walnut rim, a brass line where they meet, a brass stud on each corner. */}
-        <Texture source={TEX.walnut} />
-        <Texture source={TEX.felt} inset={RIM} radius={14} />
-        <View style={styles.feltEdge} pointerEvents="none" />
-        {STUDS.map((at, i) => (
-          <View key={i} style={[styles.stud, at]} pointerEvents="none" />
-        ))}
-        <View style={styles.boardArea}>
+      <View style={[styles.table, wide && styles.tableWide, !lite && !wide && styles.tableShadow]}>
+        {/* Felt in a walnut rim, a brass line where they meet, a brass stud on each corner.
+            Sideways, like the website: no rim, the felt takes it all. */}
+        {!wide && <Texture source={TEX.walnut} />}
+        <Texture source={TEX.felt} inset={wide ? 0 : RIM} radius={14} />
+        <View style={[styles.feltEdge, wide && styles.feltEdgeWide, !lite && styles.feltEdgeShadow]} pointerEvents="none" />
+        {!wide &&
+          STUDS.map((at, i) => (
+            <View key={i} style={[styles.stud, at]} pointerEvents="none" />
+          ))}
+        <View style={wide ? styles.boardAreaWide : styles.boardArea}>
           <Board
             line={table.line}
             ghosts={ghosts}
@@ -613,12 +655,20 @@ export function GameScreen({
             players={players}
             names={names.map((n, i) => (i === me && !watching ? 'You' : n))}
             shake={shake}
+            sideGuard={sideGuard}
           />
         </View>
         {around.map(({ player, pos }) => (
           <Seat
             key={player}
             pos={pos}
+            wide={wide}
+            roundOver={roundOver}
+            onWidth={
+              pos === 'top'
+                ? undefined
+                : (width) => setSideW((was) => (Math.abs((was[pos] ?? 0) - width) < 1 ? was : { ...was, [pos]: width }))
+            }
             name={names[player]!}
             count={table.handCounts[player]!}
             active={view.phase === 'playing' && view.current === player}
@@ -627,6 +677,8 @@ export function GameScreen({
             passed={passed?.seat === player}
             revealed={table.revealedHands?.[player] ?? null}
             winner={counted && !replayed && marked.has(player)}
+            voice={voices[player] ?? null}
+            onSilence={() => voice?.toggleSilence(player)}
             bubble={bubbles[player] ?? null}
             clock={clockFor(player)}
             onLongPress={!bots[player] ? () => hostKick(player, names[player]!) : undefined}
@@ -656,8 +708,21 @@ export function GameScreen({
       </View>
 
       {/* You: reactions, what's going on, your hand. */}
-      <View style={[styles.me, myTurn && styles.meActive, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View
+        style={[styles.me, wide && styles.meWide, myTurn && styles.meActive, !lite && styles.meShadow, { paddingBottom: Math.max(insets.bottom, wide ? 3 : 8) }]}
+        onLayout={(e) => setMeH(e.nativeEvent.layout.height)}
+      >
         <Texture source={TEX.walnut} />
+        {/* Reactions: a round button on the edge between the table and your hand, like the website's. */}
+        <Pressable
+          onPress={() => setPalette(true)}
+          style={({ pressed }) => [styles.reactBtn, wide && styles.reactBtnWide, !lite && styles.reactBtnShadow, pressed && { transform: [{ scale: 1.08 }] }]}
+          accessibilityLabel="Send a reaction"
+        >
+          <Text style={[styles.reactBtnText, wide && { fontSize: 17 }]}>😊</Text>
+        </Pressable>
+        {/* Voice chat: beside the reaction button, on the same edge. */}
+        {voice?.supported && <VoiceButtons v={voice} slot={mySlot(rv)} small={wide} style={[styles.voiceBtns, wide && styles.voiceBtnsWide]} />}
         {bubbles[me] && (
           <View style={styles.meBubble} pointerEvents="none">
             <Text style={styles.bubbleText}>{bubbles[me].text}</Text>
@@ -707,12 +772,19 @@ export function GameScreen({
               bots.map((isBot, seat) => (isBot ? <Btn key={seat} small title={`Play for ${names[seat]}`} onPress={() => onTakeSeat(seat)} /> : null))}
           </View>
         )}
-        <View style={styles.meBar}>
+        <View style={[styles.meBar, wide && styles.meBarWide, voice?.supported && { paddingRight: (wide ? 46 : 52) + (voice.joined ? (wide ? 70 : 84) : wide ? 40 : 48) }]}>
           <View style={[styles.row, { flexShrink: 1 }]}>
             {roundOver && view.roundResult!.winner === me && <Text style={styles.star}>★ </Text>}
-            <Text style={styles.meName} numberOfLines={1}>
-              {names[me]}
-            </Text>
+            {/* Sideways there's no room for your name: what's going on sits here instead. */}
+            {wide ? (
+              <Text style={[styles.status, { marginTop: 0 }]} numberOfLines={1}>
+                {!roundOver && rv.log.length > 0 && !myTurn ? rv.log[rv.log.length - 1]!.text : status}
+              </Text>
+            ) : (
+              <Text style={styles.meName} numberOfLines={1}>
+                {names[me]}
+              </Text>
+            )}
             {watching && bots[me] && <Tag text="bot" dim />}
             {rv.watching && rv.peek?.seat !== me && (
               <Pressable onPress={() => askPeek(me)} hitSlop={8} style={{ marginLeft: 6 }}>
@@ -724,18 +796,21 @@ export function GameScreen({
             {!watching && rv.peekers.length > 0 && <PeekEye peekers={rv.peekers} onStop={(slot) => void room.peekStop(slot)} />}
             {passed?.seat === me && <Text style={styles.passMe}>Pass</Text>}
             {myTurn && view.canDraw && <Btn small primary title="Draw" onPress={() => void act({ type: 'draw', player: me })} />}
-            <Pressable onPress={() => setPalette(true)} hitSlop={6} style={styles.reactBtn}>
-              <Text style={{ fontSize: 20 }}>😊</Text>
-            </Pressable>
           </View>
         </View>
-        <Text style={styles.status} numberOfLines={1}>
-          {!roundOver && rv.log.length > 0 && !myTurn ? rv.log[rv.log.length - 1]!.text : status}
-        </Text>
-        <View style={styles.timerTrack}>
+        {!wide && (
+          <Text style={styles.status} numberOfLines={1}>
+            {!roundOver && rv.log.length > 0 && !myTurn ? rv.log[rv.log.length - 1]!.text : status}
+          </Text>
+        )}
+        <View style={[styles.timerTrack, wide && styles.timerTrackWide]}>
           {myTurn && clockFor(me) && <Countdown key={clockFor(me)!.key} total={clockFor(me)!.total} left={clockFor(me)!.left} />}
         </View>
-        <View ref={handBox} style={[styles.hand, { minHeight: tileW * 2 + 18 }]} onLayout={measureHand}>
+        <View
+          ref={handBox}
+          style={[styles.hand, wide && styles.handWide, !lite && styles.handShadow, { minHeight: tileW * 2 + (wide ? 7 : 18) }]}
+          onLayout={measureHand}
+        >
           {watching &&
             !roundOver &&
             hand.length === 0 &&
@@ -774,7 +849,10 @@ export function GameScreen({
       )}
 
       <Modal visible={palette} transparent animationType="fade" onRequestClose={() => setPalette(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setPalette(false)}>
+        <Pressable
+          style={[styles.paletteBackdrop, { paddingBottom: meH + (wide ? 22 : 28), paddingRight: 10 + insets.right }]}
+          onPress={() => setPalette(false)}
+        >
           <View style={styles.palette}>
             {REACTIONS.map((r) => (
               <Pressable
@@ -785,7 +863,7 @@ export function GameScreen({
                 }}
                 style={({ pressed }) => [r.length <= 2 ? styles.reactEmoji : styles.reactPhrase, pressed && { opacity: 0.6 }]}
               >
-                <Text style={r.length <= 2 ? { fontSize: 26 } : styles.reactPhraseText}>{r}</Text>
+                <Text style={r.length <= 2 ? { fontSize: 24 } : styles.reactPhraseText}>{r}</Text>
               </Pressable>
             ))}
           </View>
@@ -900,6 +978,11 @@ function Countdown({ total, left, thin }: { total: number; left: number; thin?: 
  */
 function Seat({
   pos,
+  voice,
+  onSilence,
+  onWidth,
+  wide,
+  roundOver,
   name,
   count,
   active,
@@ -914,6 +997,15 @@ function Seat({
   onPeek,
 }: {
   pos: 'top' | 'left' | 'right';
+  /** Their voice chat: a mic on the plate (tap: mute them for you), lit while they talk. */
+  voice: SeatVoice | null;
+  onSilence: () => void;
+  /** Told how wide this player's plate is (the side players: the board keeps clear of them). */
+  onWidth?: (width: number) => void;
+  /** Sideways: the players sit over the board's edges, the two sides staggered (right high, left low). */
+  wide: boolean;
+  /** Between rounds the left player moves up, out of the way of the bar for stepping back. */
+  roundOver: boolean;
   name: string;
   count: number;
   active: boolean;
@@ -928,13 +1020,23 @@ function Seat({
   onPeek?: () => void;
 }) {
   const side = pos !== 'top';
-  const place = pos === 'top' ? styles.seatTop : pos === 'left' ? styles.seatLeft : styles.seatRight;
+  const place = wide
+    ? pos === 'top'
+      ? styles.seatTopWide
+      : pos === 'left'
+        ? [styles.seatLeftWide, roundOver && { bottom: 30 }]
+        : styles.seatRightWide
+    : pos === 'top'
+      ? styles.seatTop
+      : pos === 'left'
+        ? styles.seatLeft
+        : styles.seatRight;
   const tiles: (Tile | null)[] = revealed ?? Array.from({ length: count }, () => null);
   const shown = revealed ? handPips(revealed) : count;
   return (
-    <View style={place} pointerEvents="box-none">
+    <View style={place} pointerEvents="box-none" onLayout={onWidth && ((e) => onWidth(e.nativeEvent.layout.width))}>
       <View style={[styles.seat, side ? styles.seatColumn : styles.seatRow, offline && { opacity: 0.55 }]}>
-        <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, active && styles.plateActive, winner && styles.plateWinner]}>
+        <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, active && styles.plateActive, winner && styles.plateWinner, voice?.speaking && !voice.silenced && styles.plateTalking]}>
           <Text style={styles.plateName} numberOfLines={1}>
             {winner ? '★ ' : ''}
             {name}
@@ -943,6 +1045,7 @@ function Seat({
             {bot && <Tag text="bot" dim />}
             {offline && <Text style={styles.offline}>offline</Text>}
             {active && <Text style={styles.thinking}>···</Text>}
+            {voice && <SeatMic voice={voice} onToggle={onSilence} />}
             {onPeek && (
               <Pressable onPress={onPeek} hitSlop={10}>
                 <Text style={styles.eye}>👁</Text>
@@ -954,7 +1057,7 @@ function Seat({
         {revealed && revealed.length === 0 ? (
           <Text style={styles.out}>out!</Text>
         ) : (
-          <TileRow tiles={tiles} size={side ? 24 : 22} flat={side} />
+          <TileRow tiles={tiles} size={side ? (wide ? 20 : 24) : wide ? 17 : 22} flat={side} />
         )}
         {!(revealed && revealed.length === 0) && <Text style={[styles.count, revealed && styles.seatPips]}>{shown}</Text>}
       </View>
@@ -1026,8 +1129,22 @@ const styles = StyleSheet.create({
     backgroundColor: C.walnut2,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(216,180,106,0.45)',
-    boxShadow: 'inset 0 -4px 6px rgba(0,0,0,0.3), 0 4px 14px rgba(0,0,0,0.45)',
     zIndex: 2,
+  },
+  topbarShadow: { boxShadow: 'inset 0 -4px 6px rgba(0,0,0,0.3), 0 4px 14px rgba(0,0,0,0.45)' },
+  topbarWide: { paddingBottom: 2, paddingHorizontal: 10 },
+  back: { color: C.brassHi, fontSize: 22, lineHeight: 26, fontWeight: '600' },
+  iconBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  liteOn: { backgroundColor: 'rgba(216,180,106,0.28)', borderWidth: 1.5, borderColor: C.brassHi },
+  bolt: { fontSize: 15 },
+  boltOff: { opacity: 0.45 },
+  boltSlash: {
+    position: 'absolute',
+    width: 21,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: C.creamDim,
+    transform: [{ rotate: '-45deg' }],
   },
   scores: { flexDirection: 'row', gap: 4 },
   // A score chip, the website's: the name small and uppercase, the number in the serif beside it.
@@ -1041,21 +1158,23 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.3)',
     borderWidth: 1,
     borderColor: 'rgba(216,180,106,0.3)',
-    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.4)',
     maxWidth: 110,
   },
+  scoreShadow: { boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.4)' },
+  scoreWide: { paddingVertical: 0, paddingHorizontal: 7 },
+  scoreNameWide: { fontSize: 10 },
+  scoreValueWide: { fontSize: 16 },
   scoreName: { color: C.creamDim, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.9, flexShrink: 1 },
   scoreValue: { color: C.brassHi, fontSize: 19, fontFamily: F.serif },
-  round: { color: C.creamDim, fontSize: 13, fontWeight: '600' },
-  icon: { fontSize: 18 },
   table: {
     flex: 1,
     margin: 6,
     borderRadius: 14 + RIM,
     backgroundColor: C.felt2,
     overflow: 'hidden',
-    boxShadow: '0 0 0 1px #140b05, 0 10px 24px rgba(0,0,0,0.55)',
   },
+  tableShadow: { boxShadow: '0 0 0 1px #140b05, 0 10px 24px rgba(0,0,0,0.55)' },
+  tableWide: { marginVertical: 2, marginHorizontal: 6, borderRadius: 14 },
   feltEdge: {
     position: 'absolute',
     top: RIM,
@@ -1065,8 +1184,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.5,
     borderColor: 'rgba(216,180,106,0.55)',
-    boxShadow: 'inset 0 6px 24px rgba(0,0,0,0.55)',
   },
+  feltEdgeShadow: { boxShadow: 'inset 0 6px 24px rgba(0,0,0,0.55)' },
+  feltEdgeWide: { top: 0, left: 0, right: 0, bottom: 0, borderWidth: 1, borderColor: 'rgba(216,180,106,0.35)' },
   stud: {
     position: 'absolute',
     width: STUD,
@@ -1081,6 +1201,11 @@ const styles = StyleSheet.create({
   seatTop: { position: 'absolute', top: 3 + RIM, left: 0, right: 0, alignItems: 'center' },
   seatLeft: { position: 'absolute', left: 2 + RIM, top: 66 + RIM, bottom: 4 + RIM, justifyContent: 'center', alignItems: 'flex-start' },
   seatRight: { position: 'absolute', right: 2 + RIM, top: 66 + RIM, bottom: 4 + RIM, justifyContent: 'center', alignItems: 'flex-end' },
+  // Sideways: the board takes the whole table, with only a little room kept under the player across.
+  boardAreaWide: { position: 'absolute', top: 22, bottom: 0, left: 0, right: 0 },
+  seatTopWide: { position: 'absolute', top: 4, left: 0, right: 0, alignItems: 'center' },
+  seatLeftWide: { position: 'absolute', left: 6, bottom: 6, alignItems: 'flex-start' },
+  seatRightWide: { position: 'absolute', right: 6, top: 6, alignItems: 'flex-end' },
   seat: {
     alignItems: 'center',
     gap: 4,
@@ -1102,6 +1227,7 @@ const styles = StyleSheet.create({
   },
   plateActive: { borderColor: C.brassHi, borderWidth: 2 },
   plateWinner: { borderColor: C.brassHi },
+  plateTalking: { borderColor: 'rgba(143,220,156,0.85)' },
   plateName: { color: C.cream, fontWeight: '700', fontSize: 12, maxWidth: 56 },
   offline: { color: C.danger, fontSize: 10 },
   count: { color: C.creamDim, fontSize: 12, fontWeight: '600' },
@@ -1140,8 +1266,9 @@ const styles = StyleSheet.create({
     backgroundColor: C.walnut2,
     borderTopWidth: 2,
     borderTopColor: 'rgba(216,180,106,0.45)',
-    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.28), 0 -6px 18px rgba(0,0,0,0.45)',
   },
+  meShadow: { boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.28), 0 -6px 18px rgba(0,0,0,0.45)' },
+  meWide: { paddingTop: 0, paddingHorizontal: 10 },
   meActive: { borderTopColor: C.brass },
   meBubble: {
     position: 'absolute',
@@ -1154,13 +1281,35 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     zIndex: 5,
   },
-  meBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 34 },
+  // Room on the right for the round emoji button that sits over the edge.
+  meBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 34, paddingRight: 52 },
+  meBarWide: { minHeight: 20, paddingRight: 46 },
   meName: { color: C.cream, fontFamily: F.serif, fontSize: 17, flexShrink: 1 },
   eye: { fontSize: 15 },
   passMe: { color: C.walnut0, backgroundColor: C.creamDim, borderRadius: 8, overflow: 'hidden', paddingHorizontal: 8, fontWeight: '700' },
-  reactBtn: { padding: 2 },
+  reactBtn: {
+    position: 'absolute',
+    right: 12,
+    top: -21,
+    zIndex: 6,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.walnut3,
+    borderWidth: 1,
+    borderColor: C.brass,
+  },
+  // Left of the emoji button: hang up, then your mic nearest the emoji.
+  voiceBtns: { position: 'absolute', right: 62, top: -21, zIndex: 6, height: 42 },
+  voiceBtnsWide: { right: 52, top: -17, height: 34 },
+  reactBtnShadow: { boxShadow: '0 4px 12px rgba(0,0,0,0.5)' },
+  reactBtnWide: { width: 34, height: 34, borderRadius: 17, top: -17 },
+  reactBtnText: { fontSize: 21 },
   status: { color: C.creamDim, fontSize: 13, marginTop: 2 },
   timerTrack: { height: 4, marginVertical: 4 },
+  timerTrackWide: { height: 3, marginTop: 1, marginBottom: 2 },
   countTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.3)', overflow: 'hidden', marginTop: 3 },
   countFill: { flex: 1, backgroundColor: C.brass, transformOrigin: 'left' },
   // Your tiles lie in a little felt tray set into the wood.
@@ -1174,14 +1323,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 14,
     backgroundColor: '#0a2d1f',
-    boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.6), 0 1px 0 rgba(255,220,170,0.12)',
   },
+  handShadow: { boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.6), 0 1px 0 rgba(255,220,170,0.12)' },
+  handWide: { paddingTop: 3, paddingBottom: 2, paddingHorizontal: 6, alignSelf: 'center', minWidth: 300 },
   handTile: { borderRadius: 6 },
   playable: { transform: [{ translateY: -6 }] },
   selectedTile: { transform: [{ translateY: -12 }], borderWidth: 2, borderColor: C.brassHi, borderRadius: 7 },
   pips: { color: C.cream, fontFamily: F.serif, fontSize: 20, marginLeft: 8, alignSelf: 'center' },
   dragTile: { position: 'absolute', left: 0, top: 0, zIndex: 50, elevation: 10 },
-  roundPop: { position: 'absolute', left: 8, right: 8, bottom: '100%', marginBottom: 10, zIndex: 10 },
+  // Above your hand, clear of the emoji button sitting on the edge.
+  roundPop: { position: 'absolute', left: 8, right: 8, bottom: '100%', marginBottom: 28, zIndex: 10 },
   replayBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1195,25 +1346,45 @@ const styles = StyleSheet.create({
   watchBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 },
   watchBarText: { color: C.creamDim, fontSize: 13 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 16 },
+  // The emoji palette opens just above its button, like the website's.
+  paletteBackdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-end' },
   palette: {
+    width: 300,
+    maxWidth: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: C.walnut1,
-    borderRadius: 18,
-    padding: 14,
+    gap: 6,
+    backgroundColor: C.walnut2,
+    borderRadius: 16,
+    padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(216,180,106,0.35)',
+    borderColor: C.brass,
+    boxShadow: '0 14px 30px rgba(0,0,0,0.55)',
   },
-  reactEmoji: { padding: 6 },
-  reactPhrase: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'rgba(244,234,211,0.12)' },
+  reactEmoji: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.3)',
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  reactPhrase: {
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(216,180,106,0.3)',
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
   reactPhraseText: { color: C.cream, fontSize: 14, fontWeight: '600' },
   peekAsk: {
     position: 'absolute',
     bottom: '100%',
     left: 8,
-    right: 8,
+    right: 64,
     marginBottom: 8,
     backgroundColor: 'rgba(26,15,8,0.95)',
     borderRadius: 14,

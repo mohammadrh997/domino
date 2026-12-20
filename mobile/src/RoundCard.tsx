@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { PlayerView } from '@domino/engine';
 import { C, F, TEX } from './theme';
+import { useLite } from './lite';
 import { Btn, LinkBtn, Texture } from './ui';
 
 /** The end-of-round result (or the end of the game): who won, how many points, and what's next. */
@@ -37,6 +38,7 @@ export function RoundCard({
 }) {
   // null: not chosen, so it follows `replaying`.
   const [hidden, setHidden] = useState<boolean | null>(null);
+  const lite = useLite();
   const folded = hidden ?? replaying;
   const r = view.roundResult!;
   const gameOver = view.phase === 'gameOver';
@@ -100,7 +102,7 @@ export function RoundCard({
   );
 
   return (
-    <View style={[styles.card, { borderColor: tone }]}>
+    <View style={[styles.card, !lite && styles.cardShadow, { borderColor: tone }]}>
       <Texture source={TEX.walnut} />
       {gameOver && (
         <Text style={[styles.gameVerdict, { color: youWonGame || watching ? C.brassHi : C.cream }]}>
@@ -208,8 +210,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     overflow: 'hidden',
-    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), 0 12px 30px rgba(0,0,0,0.6)',
   },
+  cardShadow: { boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), 0 12px 30px rgba(0,0,0,0.6)' },
   title: { color: C.creamDim, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
   gameVerdict: { fontSize: 20, fontFamily: F.serif, marginBottom: 4 },
   mainRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

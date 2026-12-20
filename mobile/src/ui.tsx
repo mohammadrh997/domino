@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useLite } from './lite';
 import { C, F, TEX } from './theme';
 
 export function Btn({
@@ -19,6 +20,7 @@ export function Btn({
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const lite = useLite();
   return (
     <Pressable
       onPress={onPress}
@@ -26,6 +28,7 @@ export function Btn({
       style={({ pressed }) => [
         styles.btn,
         primary && styles.primary,
+        primary && !lite && shadows.primary,
         small && styles.small,
         (disabled || busy) && styles.disabled,
         pressed && styles.pressed,
@@ -63,10 +66,11 @@ export function Segmented<T extends string | number>({
   /** The website's little one, under the practice link. */
   small?: boolean;
 }) {
+  const lite = useLite();
   return (
     <View style={[styles.seg, small && styles.segSmall]}>
       {options.map((o) => (
-        <Pressable key={String(o)} onPress={() => onChange(o)} style={[small ? styles.segItemSmall : styles.segItem, o === value && styles.segOn]}>
+        <Pressable key={String(o)} onPress={() => onChange(o)} style={[small ? styles.segItemSmall : styles.segItem, o === value && styles.segOn, o === value && !lite && shadows.segOn]}>
           <Text numberOfLines={1} style={[styles.segText, small && styles.segTextSmall, o === value && styles.segTextOn]}>
             {label(o)}
           </Text>
@@ -78,8 +82,9 @@ export function Segmented<T extends string | number>({
 
 /** A walnut board with a brass inlay line, like the website's cards and panels. */
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const lite = useLite();
   return (
-    <View style={[styles.card, style]}>
+    <View style={[styles.card, !lite && shadows.card, style]}>
       <Texture source={TEX.walnut} />
       <View style={styles.inlay} pointerEvents="none" />
       {children}
@@ -89,6 +94,8 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 
 /** A picture filling its parent (less `inset` on each side), behind the rest. */
 export function Texture({ source, inset = 0, radius }: { source: number; inset?: number; radius?: number }) {
+  // Lite mode: the plain colour underneath shows instead.
+  if (useLite()) return null;
   return (
     <View
       pointerEvents="none"
@@ -129,7 +136,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 46,
   },
-  primary: { backgroundColor: '#d4b26c', borderColor: '#a8873f', boxShadow: '0 2px 0 #6e5224, 0 3px 8px rgba(0,0,0,0.25)' },
+  primary: { backgroundColor: '#d4b26c', borderColor: '#a8873f' },
   small: { paddingVertical: 7, paddingHorizontal: 14, minHeight: 34 },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.75, transform: [{ scale: 0.98 }] },
@@ -149,7 +156,7 @@ export const styles = StyleSheet.create({
   segSmall: { flexShrink: 0 },
   // Its own style, not segItem's: on Android `flex: 1` beats a width and leaves the buttons 0 wide.
   segItemSmall: { width: 66, paddingVertical: 4, alignItems: 'center', borderRadius: 9 },
-  segOn: { backgroundColor: C.brass, boxShadow: 'inset 0 1px 0 rgba(255,240,200,0.6)' },
+  segOn: { backgroundColor: C.brass },
   segText: { color: C.creamDim, fontWeight: '600' },
   segTextSmall: { fontSize: 12.5, fontFamily: F.serif, fontWeight: 'normal' },
   segTextOn: { color: '#2a1a06' },
@@ -161,7 +168,6 @@ export const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 20,
     overflow: 'hidden',
-    boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), inset 0 -2px 3px rgba(0,0,0,0.35), 0 18px 40px rgba(0,0,0,0.6)',
   },
   inlay: {
     position: 'absolute',
@@ -200,4 +206,11 @@ export const styles = StyleSheet.create({
   },
   tagDim: { backgroundColor: 'rgba(244,234,211,0.1)' },
   tagText: { color: C.brassHi, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
+});
+
+/** The soft shadows, kept apart so lite mode can leave them out. */
+export const shadows = StyleSheet.create({
+  primary: { boxShadow: '0 2px 0 #6e5224, 0 3px 8px rgba(0,0,0,0.25)' },
+  segOn: { boxShadow: 'inset 0 1px 0 rgba(255,240,200,0.6)' },
+  card: { boxShadow: 'inset 0 1px 0 rgba(255,228,180,0.3), inset 0 -2px 3px rgba(0,0,0,0.35), 0 18px 40px rgba(0,0,0,0.6)' },
 });
