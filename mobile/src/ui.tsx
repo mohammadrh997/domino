@@ -116,10 +116,10 @@ export function Backdrop({ children }: { children: ReactNode }) {
   );
 }
 
-export function Tag({ text, dim }: { text: string; dim?: boolean }) {
+export function Tag({ text, dim, small }: { text: string; dim?: boolean; small?: boolean }) {
   return (
-    <View style={[styles.tag, dim && styles.tagDim]}>
-      <Text style={[styles.tagText, dim && { color: C.creamDim }]}>{text}</Text>
+    <View style={[styles.tag, dim && styles.tagDim, small && styles.tagSmall]}>
+      <Text style={[styles.tagText, dim && { color: C.creamDim }, small && styles.tagTextSmall]}>{text}</Text>
     </View>
   );
 }
@@ -205,6 +205,8 @@ export const styles = StyleSheet.create({
     marginLeft: 4,
   },
   tagDim: { backgroundColor: 'rgba(244,234,211,0.1)' },
+  tagSmall: { paddingHorizontal: 4, paddingVertical: 0, marginLeft: 0 },
+  tagTextSmall: { fontSize: 8, letterSpacing: 0.5 },
   tagText: { color: C.brassHi, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
 });
 

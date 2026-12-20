@@ -392,7 +392,14 @@ export function Board({ line, ghosts, hotEnd, onPickEnd, api, me, players, names
   useLayoutEffect(() => {
     const a = lastAim.current;
     lastAim.current = { x: cx, y: cy, w, shape };
-    if (a.shape !== shape || (a.x === cx && a.y === cy && a.w === w)) return;
+    if (a.shape !== shape || (a.x === cx && a.y === cy && a.w === w)) {
+      // The board changed shape (or nothing moved): show the new view as it is. A glide cut short
+      // here would otherwise stay half done and leave the tiles off to one side.
+      camK.setValue(1);
+      camX.setValue(0);
+      camY.setValue(0);
+      return;
+    }
     // Drawn for the new view, then made to look like the old one, and eased back to plain.
     const unitWas = (unit * w) / a.w;
     const [dX, dY] = [cx - a.x, cy - a.y];

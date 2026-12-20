@@ -319,7 +319,12 @@ export function GameScreen({
   const movesFor = (t: Tile) => view.legalMoves.filter((m) => sameTile(m.tile, t));
 
   const [selected, setSelected] = useState<string | null>(null);
-  const [drag, setDrag] = useState<{ key: string; tile: Tile; hot: End | null } | null>(null);
+  /** The tile in your fingers: the board end it's over, or the spot in your hand it would take. */
+  const [drag, setDrag] = useState<{ key: string; tile: Tile; hot: End | null; insertAt: number | null } | null>(null);
+  /** A tile let go over your hand (or nowhere useful) gliding to its spot there. */
+  const [glide, setGlide] = useState<{ key: string; tile: Tile; id: number } | null>(null);
+  /** Just dropped into a new spot: the hand takes the new order without sliding again. */
+  const [settling, setSettling] = useState(false);
 
   const ghosts: Ghost[] = useMemo(() => {
     if (!selected || !myTurn) return [];
@@ -396,6 +401,26 @@ export function GameScreen({
     });
     return index;
   }
+  /** Where slot `i` of your hand is on the screen (the floating tile's top-left corner, for gliding there). */
+  function slotPoint(i: number) {
+    const r = handRect.current;
+    const n = hand.length;
+    const total = n * tileW + (n - 1) * HAND_GAP;
+    const x = r.x + (r.w - total) / 2 + i * (tileW + HAND_GAP);
+    const y = r.y + (r.h - tileW * 2) / 2;
+    return { x: x - tileW * 0.075, y: y - tileW * 0.15 };
+  }
+  /** The floating tile glides from where it was let go into a spot in your hand, then the tile there shows. */
+  function glideTo(p: { key: string; tile: Tile }, slot: number) {
+    const id = Date.now();
+    setGlide({ key: p.key, tile: p.tile, id });
+    Animated.timing(dragPos, {
+      toValue: slotPoint(slot),
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: NATIVE,
+    }).start(() => setGlide((g) => (g?.id === id ? null : g)));
+  }
   const overHand = () => {
     const p = press.current;
     return !!p && handSlot(pointer.current.x, pointer.current.y, p.key) !== null;
@@ -454,7 +479,10 @@ export function GameScreen({
         stillAt.current = { x: -1e6, y: -1e6 };
         if (myTurn && movesFor(p.tile).length > 0) setSelected(p.key);
         sfx.pick();
-        setDrag({ key: p.key, tile: p.tile, hot: null });
+        dragPos.stopAnimation();
+        setGlide(null);
+        setSettling(false);
+        setDrag({ key: p.key, tile: p.tile, hot: null, insertAt: null });
       }
       // Lifted: moving it about never turns it; resting over your hand does, after a moment.
       if (Math.hypot(g.moveX - stillAt.current.x, g.moveY - stillAt.current.y) > STILL_PX) {
@@ -463,9 +491,9 @@ export function GameScreen({
         if (overHand()) startHold(p.key);
       }
       dragPos.setValue({ x: g.moveX - tileW / 2, y: g.moveY - tileW * 1.4 });
-      const onHand = handSlot(g.moveX, g.moveY, p.key) !== null;
-      const hot = !onHand && myTurn && movesFor(p.tile).length > 0 ? (board.current?.dropTarget(g.moveX, g.moveY) ?? null) : null;
-      setDrag((d) => (d && d.key === p.key && d.hot === hot ? d : { key: p.key, tile: p.tile, hot }));
+      const insertAt = handSlot(g.moveX, g.moveY, p.key);
+      const hot = insertAt === null && myTurn && movesFor(p.tile).length > 0 ? (board.current?.dropTarget(g.moveX, g.moveY) ?? null) : null;
+      setDrag((d) => (d && d.key === p.key && d.hot === hot && d.insertAt === insertAt ? d : { key: p.key, tile: p.tile, hot, insertAt }));
     },
     up(g: PanResponderGestureState) {
       const p = press.current;
@@ -483,7 +511,9 @@ export function GameScreen({
         const keys = hand.map(tileKey).filter((k) => k !== p.key);
         keys.splice(slot, 0, p.key);
         setOrder(keys);
+        setSettling(true);
         setSelected(null);
+        glideTo(p, slot);
         sfx.count();
         return;
       }
@@ -496,7 +526,10 @@ export function GameScreen({
         void act({ type: 'play', player: me, tile: p.tile, end }, power || undefined);
         return;
       }
+      // Let go somewhere else: the tile slides back to its place in your hand.
       setSelected(null);
+      const home = hand.findIndex((t) => tileKey(t) === p.key);
+      if (home !== -1) glideTo(p, home);
     },
     cancel() {
       endDrag();
@@ -815,9 +848,15 @@ export function GameScreen({
             !roundOver &&
             hand.length === 0 &&
             Array.from({ length: view.handCounts[me] ?? 0 }, (_, i) => <TileImage key={i} back width={tileW} />)}
-          {hand.map((t) => {
+          {hand.map((t, i) => {
             const key = tileKey(t);
             const playable = myTurn && movesFor(t).length > 0;
+            // While a tile is dragged over your hand, the tiles between its old and new spot slide over.
+            const from = drag ? hand.findIndex((h) => tileKey(h) === drag.key) : -1;
+            const to = drag?.insertAt ?? null;
+            const step = tileW + HAND_GAP;
+            const shift =
+              from === -1 || to === null ? 0 : to > from && i > from && i <= to ? -step : to < from && i >= to && i < from ? step : 0;
             return (
               <HandTile
                 key={key}
@@ -827,7 +866,9 @@ export function GameScreen({
                 playable={playable}
                 dim={myTurn && !playable}
                 selected={selected === key}
-                lifted={drag?.key === key}
+                lifted={drag?.key === key || glide?.key === key}
+                shift={shift}
+                settling={settling}
                 flipId={flipping?.key === key ? flipping.id : 0}
                 gestures={gestureRef}
               />
@@ -842,9 +883,13 @@ export function GameScreen({
         </View>
       </View>
 
-      {drag && (
+      {(drag ?? glide) && (
         <Animated.View pointerEvents="none" style={[styles.dragTile, { transform: dragPos.getTranslateTransform() }]}>
-          <FlipFace face={held(drag.tile)} width={tileW * 1.15} flipId={flipping?.key === drag.key ? flipping.id : 0} />
+          <FlipFace
+            face={held((drag ?? glide)!.tile)}
+            width={tileW * 1.15}
+            flipId={drag && flipping?.key === drag.key ? flipping.id : 0}
+          />
         </Animated.View>
       )}
 
@@ -887,6 +932,8 @@ const HandTile = memo(function HandTile({
   dim,
   selected,
   lifted,
+  shift,
+  settling,
   flipId,
   gestures,
 }: {
@@ -897,6 +944,10 @@ const HandTile = memo(function HandTile({
   dim: boolean;
   selected: boolean;
   lifted: boolean;
+  /** Slid aside (points) to open a spot for the tile being dragged. */
+  shift: number;
+  /** Just rearranged: take the new spot at once, no sliding. */
+  settling: boolean;
   flipId: number;
   gestures: RefObject<{
     down(t: Tile, e: GestureResponderEvent): void;
@@ -918,20 +969,31 @@ const HandTile = memo(function HandTile({
       onPanResponderTerminate: () => gestures.current.cancel(),
     }),
   ).current;
+  const slide = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    if (settling) {
+      slide.setValue(shift);
+      return;
+    }
+    const anim = Animated.timing(slide, { toValue: shift, duration: 200, easing: Easing.bezier(0.2, 0.8, 0.3, 1), useNativeDriver: NATIVE });
+    anim.start();
+    return () => anim.stop();
+  }, [shift, settling, slide]);
   return (
-    <View
+    <Animated.View
       {...responder.panHandlers}
       style={[
         styles.handTile,
-        { width, height: width * 2 },
-        playable && styles.playable,
+        // One transform: the slide aside, plus the lift of a playable or chosen tile.
+        { width, height: width * 2, transform: [{ translateX: slide }, { translateY: selected ? -12 : playable ? -6 : 0 }] },
         selected && styles.selectedTile,
         dim && { opacity: 0.5 },
-        lifted && { opacity: 0.2 },
+        // The tile in your fingers leaves an empty spot, not a faded copy.
+        lifted && { opacity: 0 },
       ]}
     >
       <FlipFace face={face} width={width} flipId={flipId} />
-    </View>
+    </Animated.View>
   );
 });
 
@@ -1034,32 +1096,40 @@ function Seat({
   const tiles: (Tile | null)[] = revealed ?? Array.from({ length: count }, () => null);
   const shown = revealed ? handPips(revealed) : count;
   return (
-    <View style={place} pointerEvents="box-none" onLayout={onWidth && ((e) => onWidth(e.nativeEvent.layout.width))}>
-      <View style={[styles.seat, side ? styles.seatColumn : styles.seatRow, offline && { opacity: 0.55 }]}>
-        <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, active && styles.plateActive, winner && styles.plateWinner, voice?.speaking && !voice.silenced && styles.plateTalking]}>
-          <Text style={styles.plateName} numberOfLines={1}>
-            {winner ? '★ ' : ''}
-            {name}
-          </Text>
-          <View style={[styles.row, { gap: 4, minHeight: 16 }]}>
-            {bot && <Tag text="bot" dim />}
-            {offline && <Text style={styles.offline}>offline</Text>}
-            {active && <Text style={styles.thinking}>···</Text>}
-            {voice && <SeatMic voice={voice} onToggle={onSilence} />}
-            {onPeek && (
-              <Pressable onPress={onPeek} hitSlop={10}>
-                <Text style={styles.eye}>👁</Text>
-              </Pressable>
-            )}
+    <View style={place} pointerEvents="box-none">
+      {/* Only the player is measured, not a "Pass" or reaction bubble: a wide one would change the
+          room the board keeps clear, and the line would be laid out again mid-round. */}
+      <View
+        style={[styles.seat, wide && styles.seatWide, side ? styles.seatColumn : styles.seatRow, offline && { opacity: 0.55 }]}
+        onLayout={onWidth && ((e) => onWidth(Math.round(e.nativeEvent.layout.width)))}
+      >
+        <Pressable onLongPress={onLongPress} delayLongPress={500} style={[styles.plate, wide && styles.plateWide, active && styles.plateActive, winner && styles.plateWinner, voice?.speaking && !voice.silenced && styles.plateTalking]}>
+          {/* Sideways, like the website: smaller, and the player across has their name beside the tags. */}
+          <View style={wide && !side ? styles.plateInline : styles.plateStack}>
+            <Text style={[styles.plateName, wide && styles.plateNameWide]} numberOfLines={1}>
+              {winner ? '★ ' : ''}
+              {name}
+            </Text>
+            <View style={[styles.row, { gap: wide ? 3 : 4, minHeight: wide ? 12 : 16 }]}>
+              {bot && <Tag text="bot" dim small={wide} />}
+              {offline && <Text style={styles.offline}>offline</Text>}
+              {active && <Text style={styles.thinking}>···</Text>}
+              {voice && <SeatMic voice={voice} onToggle={onSilence} small={wide} />}
+              {onPeek && (
+                <Pressable onPress={onPeek} hitSlop={10}>
+                  <Text style={styles.eye}>👁</Text>
+                </Pressable>
+              )}
+            </View>
           </View>
           {clock && <Countdown key={clock.key} total={clock.total} left={clock.left} thin />}
         </Pressable>
         {revealed && revealed.length === 0 ? (
           <Text style={styles.out}>out!</Text>
         ) : (
-          <TileRow tiles={tiles} size={side ? (wide ? 20 : 24) : wide ? 17 : 22} flat={side} />
+          <TileRow tiles={tiles} size={wide ? (revealed ? 20 : 17) : side ? 24 : 22} flat={side} gap={wide && side ? 2 : 3} />
         )}
-        {!(revealed && revealed.length === 0) && <Text style={[styles.count, revealed && styles.seatPips]}>{shown}</Text>}
+        {!(revealed && revealed.length === 0) && <Text style={[styles.count, revealed && styles.seatPips, wide && styles.countWide]}>{shown}</Text>}
       </View>
       {passed && <Text style={styles.passBubble}>Pass</Text>}
       {bubble && (
@@ -1226,6 +1296,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(216,180,106,0.35)',
   },
   plateActive: { borderColor: C.brassHi, borderWidth: 2 },
+  // Sideways: the website's slimmer plates and players.
+  seatWide: { padding: 3, gap: 3, backgroundColor: 'rgba(12,28,20,0.55)' },
+  plateWide: { width: 'auto', minWidth: 46, paddingHorizontal: 6, paddingVertical: 1 },
+  plateStack: { alignItems: 'center' },
+  plateInline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  plateNameWide: { fontSize: 11.5, maxWidth: 90 },
+  countWide: { fontSize: 11 },
   plateWinner: { borderColor: C.brassHi },
   plateTalking: { borderColor: 'rgba(143,220,156,0.85)' },
   plateName: { color: C.cream, fontWeight: '700', fontSize: 12, maxWidth: 56 },
@@ -1327,8 +1404,7 @@ const styles = StyleSheet.create({
   handShadow: { boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.6), 0 1px 0 rgba(255,220,170,0.12)' },
   handWide: { paddingTop: 3, paddingBottom: 2, paddingHorizontal: 6, alignSelf: 'center', minWidth: 300 },
   handTile: { borderRadius: 6 },
-  playable: { transform: [{ translateY: -6 }] },
-  selectedTile: { transform: [{ translateY: -12 }], borderWidth: 2, borderColor: C.brassHi, borderRadius: 7 },
+  selectedTile: { borderWidth: 2, borderColor: C.brassHi, borderRadius: 7 },
   pips: { color: C.cream, fontFamily: F.serif, fontSize: 20, marginLeft: 8, alignSelf: 'center' },
   dragTile: { position: 'absolute', left: 0, top: 0, zIndex: 50, elevation: 10 },
   // Above your hand, clear of the emoji button sitting on the edge.

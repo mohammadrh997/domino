@@ -16,6 +16,7 @@ import { RoomLobby } from './RoomLobby';
 import { useInviteCode } from './invite';
 import { usePractice, type PracticeSettings } from './practice';
 import { initSound } from './sound';
+import { getUpdate } from './updates';
 import { loadPlayerId, loadServer, loadSettings, saveServer, saveSettings, type Settings } from './storage';
 import { C } from './theme';
 import { Backdrop } from './ui';
@@ -76,9 +77,18 @@ function Main({
   const insets = useSafeAreaInsets();
   const room = useRoom();
   const voice = useVoice(room.view, room.status);
+
   const [busy, setBusy] = useState(false);
   /** A practice game against bots (a new number starts a new one). */
   const [practice, setPractice] = useState<{ id: number; settings: PracticeSettings } | null>(null);
+  // A fix published since this copy of the app: on the main menu, restart into it right away.
+  const onMenu = useRef(true);
+  useEffect(() => {
+    onMenu.current = !room.view && !practice;
+  });
+  useEffect(() => {
+    void getUpdate(() => onMenu.current);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const errorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 

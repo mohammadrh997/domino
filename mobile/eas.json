@@ -8,8 +8,11 @@
     },
     "preview": {
       "distribution": "internal",
+      "channel": "production",
       "android": { "buildType": "apk" }
     },
-    "production": {}
+    "production": {
+      "channel": "production"
+    }
   }
 }

@@ -85,7 +85,7 @@ export interface SeatVoice {
 }
 
 /** The little mic on someone's name plate. Tap it to mute them for yourself. */
-export function SeatMic({ voice, onToggle }: { voice: SeatVoice; onToggle: () => void }) {
+export function SeatMic({ voice, onToggle, small }: { voice: SeatVoice; onToggle: () => void; small?: boolean }) {
   const color = voice.silenced || voice.muted ? C.danger : voice.speaking ? C.ok : C.creamDim;
   return (
     <Pressable
@@ -93,13 +93,14 @@ export function SeatMic({ voice, onToggle }: { voice: SeatVoice; onToggle: () =>
       hitSlop={10}
       style={[
         styles.seatMic,
+        small && styles.seatMicSmall,
         voice.speaking && !voice.silenced && styles.seatMicTalking,
         voice.silenced && styles.seatMicSilenced,
         !voice.linked && { opacity: 0.45 },
       ]}
       accessibilityLabel={voice.silenced ? 'Unmute them' : 'Mute them for you'}
     >
-      {voice.silenced ? <SilencedIcon color={color} size={12} /> : <MicIcon off={voice.muted} color={color} size={12} />}
+      {voice.silenced ? <SilencedIcon color={color} size={small ? 10 : 12} /> : <MicIcon off={voice.muted} color={color} size={small ? 10 : 12} />}
     </Pressable>
   );
 }
@@ -132,6 +133,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.3)',
   },
+  seatMicSmall: { width: 16, height: 16, borderRadius: 8 },
   seatMicTalking: { boxShadow: '0 0 0 2px rgba(143,220,156,0.6)' },
   seatMicSilenced: { backgroundColor: 'rgba(255,123,107,0.18)' },
 });
